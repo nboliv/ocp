@@ -101,6 +101,17 @@ No zsh, se o completion não aparecer, garanta que `compinit` roda no seu `.zshr
 autoload -Uz compinit && compinit
 ```
 
+No bash, o script gerado pelo Cobra depende do pacote **bash-completion** (ele usa
+`_get_comp_words_by_ref`). O macOS não traz esse pacote e ainda vem com bash 3.2:
+
+```bash
+brew install bash-completion@2
+echo '[[ -r "$(brew --prefix)/etc/profile.d/bash_completion.sh" ]] && \
+  . "$(brew --prefix)/etc/profile.d/bash_completion.sh"' >> ~/.bashrc
+```
+
+Na maioria das distribuições Linux o pacote já está instalado.
+
 ## Comandos
 
 | Comando | O que faz |
@@ -236,9 +247,33 @@ caminho. Se o `exec` falhar por algum motivo, há um fallback via `os/exec` que
 propaga o código de saída.
 
 A precedência de configuração do OpenCode (global → projeto → variáveis de
-ambiente) está documentada em <https://opencode.ai/docs/config/>. O `ocp` só mexe
-na camada global, via `OPENCODE_CONFIG_DIR`; a configuração por projeto
-(`opencode.json` na raiz do repositório) continua valendo por cima.
+ambiente) está documentada em <https://opencode.ai/docs/config/>. O `ocp` mexe
+apenas na camada apontada por `OPENCODE_CONFIG_DIR`; a configuração por projeto
+(`opencode.json` ou `.opencode/` na raiz do repositório) continua valendo por
+cima.
+
+### O que um perfil *não* isola
+
+Um perfil **acrescenta e sobrescreve** uma camada de configuração — ele não
+transforma o OpenCode numa instalação limpa. Na prática, verificado com
+`opencode agent list`:
+
+```console
+$ ocp backend agent list | grep -E '^\S+ \('
+...
+backend (primary)      # <- só aparece no perfil backend
+revisor (all)          # <- idem
+
+$ ocp frontend agent list | grep -E '^\S+ \('
+...
+frontend (primary)     # <- só aparece no perfil frontend
+```
+
+Mas agentes e skills registrados por **plugins instalados globalmente** (os
+listados em `~/.config/opencode/opencode.json`, por exemplo) continuam
+aparecendo em todos os perfis, mesmo com `OPENCODE_CONFIG_DIR` apontando para um
+diretório vazio. Se você precisa de isolamento total, `opencode --pure` ignora
+plugins externos.
 
 ## Variáveis de ambiente
 

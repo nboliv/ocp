@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: build & test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: gofmt
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then
+            echo "gofmt pendente em:"
+            echo "$out"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go build
+        run: go build ./...
+
+      - name: go test
+        run: go test -race ./...
+
+      - name: smoke test
+        run: |
+          set -euo pipefail
+          go build -o ocp ./cmd/ocp
+          export OCP_PROFILES_DIR="$(mktemp -d)/profiles"
+          ./ocp list
+          ./ocp new backend
+          ./ocp clone backend backend-v2
+          ./ocp list
+          ./ocp agents backend-v2
+          ./ocp path backend-v2
+          ./ocp completion bash > /dev/null
+          ./ocp completion zsh > /dev/null
+          grep -q '"default_agent": "backend-v2"' "$OCP_PROFILES_DIR/backend-v2/opencode.json"
+          test -f "$OCP_PROFILES_DIR/backend-v2/agent/backend-v2.md"
+
+  cross-build:
+    name: cross-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: release binaries
+        run: make release

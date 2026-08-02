@@ -9,6 +9,9 @@ import (
 	"github.com/nboliv/ocp/internal/cmdutil"
 )
 
+// version é preenchida em tempo de build (-X main.version=...).
+var version = "dev"
+
 func main() {
 	os.Exit(run())
 }
@@ -20,7 +23,9 @@ func run() int {
 		return 1
 	}
 
-	if err := newRootCmd(env).Execute(); err != nil {
+	root := newRootCmd(env)
+	root.Version = version
+	if err := root.Execute(); err != nil {
 		var exitErr *cmdutil.ExitError
 		if errors.As(err, &exitErr) {
 			return exitErr.Code

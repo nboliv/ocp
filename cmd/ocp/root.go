@@ -76,6 +76,10 @@ func runRoot(cmd *cobra.Command, env *cmdutil.Env, args []string) error {
 		switch args[0] {
 		case "-h", "--help", "help":
 			return cmd.Help()
+		case "-v", "--version":
+			// O root tem DisableFlagParsing, então tratamos --version aqui.
+			fmt.Fprintf(cmd.OutOrStdout(), "ocp %s\n", cmd.Root().Version)
+			return nil
 		}
 		if strings.HasPrefix(args[0], "-") {
 			return fmt.Errorf("flag desconhecida %q — use \"ocp <perfil> %s\" para repassá-la ao opencode", args[0], args[0])

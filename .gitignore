@@ -1,0 +1,15 @@
+# Build artifacts
+/ocp
+/dist/
+*.exe
+*.test
+*.out
+
+# Go
+vendor/
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

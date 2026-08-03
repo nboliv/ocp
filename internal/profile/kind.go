@@ -85,6 +85,15 @@ func (k Kind) Label() (singular, plural string) {
 	return string(k), string(k)
 }
 
+// Suffix é a vogal de concordância do tipo: "a" para skill, "o" para o resto.
+// Existe só para as mensagens saírem em português correto.
+func (k Kind) Suffix() string {
+	if k == KindSkill {
+		return "a"
+	}
+	return "o"
+}
+
 // Entry é um item de configuração de um perfil: um agente, uma skill, um
 // comando ou um plugin.
 type Entry struct {
@@ -218,9 +227,10 @@ func Remove(profileDir string, k Kind, names []string) ([]string, error) {
 		for _, e := range entries {
 			available = append(available, e.Name)
 		}
-		msg := fmt.Sprintf("%s não encontrado: %s", singular, strings.Join(missing, ", "))
+		msg := fmt.Sprintf("%s não encontrad%s: %s", singular, k.Suffix(), strings.Join(missing, ", "))
 		if len(available) == 0 {
-			return nil, fmt.Errorf("%s\nnenhum %s neste perfil", msg, singular)
+			return nil, fmt.Errorf("%s\nnenhum%s %s neste perfil", msg,
+				strings.TrimSuffix(k.Suffix(), "o"), singular)
 		}
 		return nil, fmt.Errorf("%s\n%s disponíveis:\n  %s", msg, plural, strings.Join(available, "\n  "))
 	}

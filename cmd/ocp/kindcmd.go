@@ -67,7 +67,7 @@ func newKindRemoveCmd(env *cmdutil.Env, k profile.Kind) *cobra.Command {
 		Long: fmt.Sprintf(
 			"Remove %s de um perfil pelo nome do frontmatter ou pelo nome do arquivo.\n"+
 				"Nenhum%s %s é removid%s se algum dos nomes não existir.",
-			los(plural), feminine(k), singular, vowel(k)),
+			los(plural), feminine(k), singular, k.Suffix()),
 		Args:              cobra.MinimumNArgs(2),
 		ValidArgsFunction: completeKindRemove(env, k),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -83,7 +83,7 @@ func newKindRemoveCmd(env *cmdutil.Env, k profile.Kind) *cobra.Command {
 				fmt.Fprintf(cmd.OutOrStdout(), "removido %s\n", path)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "%d %s removid%s de %q\n",
-				len(removed), pluralize(len(removed), singular, plural), vowel(k), args[0])
+				len(removed), pluralize(len(removed), singular, plural), k.Suffix(), args[0])
 			return nil
 		},
 	}
@@ -138,18 +138,9 @@ func detail(e profile.Entry, profileDir string) string {
 
 // Os helpers abaixo existem só para as mensagens saírem em português correto.
 
+// feminine devolve "a" para "nenhuma skill" e "" para "nenhum agente".
 func feminine(k profile.Kind) string {
-	if k == profile.KindSkill {
-		return "a"
-	}
-	return ""
-}
-
-func vowel(k profile.Kind) string {
-	if k == profile.KindSkill {
-		return "a"
-	}
-	return "o"
+	return strings.TrimSuffix(k.Suffix(), "o")
 }
 
 func los(plural string) string {

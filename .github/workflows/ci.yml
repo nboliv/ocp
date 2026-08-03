@@ -54,11 +54,27 @@ jobs:
           ./ocp clone backend backend-v2
           ./ocp list
           ./ocp agents backend-v2
+          ./ocp commands backend-v2
           ./ocp path backend-v2
           ./ocp completion bash > /dev/null
           ./ocp completion zsh > /dev/null
           grep -q '"default_agent": "backend-v2"' "$OCP_PROFILES_DIR/backend-v2/opencode.json"
           test -f "$OCP_PROFILES_DIR/backend-v2/agent/backend-v2.md"
+
+          # import a partir de uma "config global" de mentira
+          fake_config="$(mktemp -d)/opencode"
+          mkdir -p "$fake_config/agents" "$fake_config/node_modules/pesado"
+          echo '{}' > "$fake_config/opencode.json"
+          printf -- '---\nname: importado\n---\n' > "$fake_config/agents/importado.md"
+          ./ocp import lab --from "$fake_config"
+          ./ocp agents lab | grep -q importado
+          test ! -e "$OCP_PROFILES_DIR/lab/node_modules"
+
+          # remoções
+          ./ocp agents rm lab importado
+          ./ocp clear backend-v2 -f
+          ./ocp rm lab backend-v2 -f
+          ./ocp list | grep -qv backend-v2
 
   cross-build:
     name: cross-build

@@ -1,32 +1,43 @@
 # ocp — OpenCode Profile manager
 
-`ocp` gerencia **múltiplos perfis de configuração do [OpenCode](https://opencode.ai)**:
-cada contexto de trabalho (backend, frontend, estudos, cliente X) ganha seu próprio
-conjunto de agentes, skills, plugins e `opencode.json`, e você troca entre eles com
-um comando.
+`ocp` gerencia **múltiplos perfis isolados do [OpenCode](https://opencode.ai)**:
+cada contexto de trabalho (backend, frontend, testar um plugin novo) ganha seu
+próprio conjunto de agentes, skills, comandos, plugins e `opencode.json` — e
+**só enxerga o que é dele**.
 
 ## O problema
 
-O OpenCode carrega sua configuração global de um único diretório. Se você quer um
-agente e um conjunto de skills para o trabalho de backend e outro completamente
-diferente para o frontend, sobram três opções ruins:
+O OpenCode acumula configuração global em vários lugares ao mesmo tempo:
+`~/.config/opencode`, `~/.opencode`, as skills do Claude Code em `~/.claude`, e
+tudo que os plugins instalados globalmente registram. Quando você quer testar um
+plugin novo sem que ele interaja com os que já estão lá, não há um botão de
+"instalação limpa".
 
-- misturar tudo no mesmo diretório e conviver com agentes irrelevantes;
-- manter várias pastas e ficar exportando `OPENCODE_CONFIG_DIR` na mão;
-- colecionar aliases e `export`s no `.zshrc`/`.bashrc`, editando o arquivo a cada
-  perfil novo.
+E o caminho que parece óbvio não funciona: `OPENCODE_CONFIG_DIR` **acrescenta**
+um diretório de configuração, não substitui o global. Apontando a variável para
+um diretório vazio, os 26 agentes globais continuam carregando.
 
-O `ocp` resolve isso: os perfis vivem em um diretório só, `ocp <perfil>` monta o
-ambiente e abre o OpenCode, e o autocomplete do shell descobre os perfis sozinho —
-sem tocar no seu arquivo de configuração de shell nunca mais.
+O `ocp` resolve isso montando um `$HOME` sombra por perfil — os detalhes estão em
+[Como o isolamento funciona](#como-o-isolamento-funciona). O efeito prático:
+
+```console
+$ opencode debug skill | jq length          # instalação global
+24
+
+$ ocp novo-perfil debug skill | jq length   # perfil isolado
+1
+```
+
+Além disso, os perfis vivem em um diretório só, o autocomplete do shell os
+descobre sozinho, e você nunca mais edita o `.zshrc` para trocar de contexto.
 
 ```console
 $ ocp list
 * backend
   frontend
-  estudos
+  teste-plugin-x
 
-$ ocp backend            # abre o opencode com o perfil backend
+$ ocp backend            # abre o opencode isolado no perfil backend
 $ ocp                    # menu interativo
 ```
 
@@ -118,12 +129,21 @@ Na maioria das distribuições Linux o pacote já está instalado.
 | --- | --- |
 | `ocp` | Escolhe um perfil interativamente e abre o `opencode` |
 | `ocp <perfil> [args...]` | Abre o `opencode` com esse perfil, repassando `args` |
+| `ocp --shared <perfil>` | Abre sem isolamento: soma o perfil à config global |
 | `ocp list` | Lista os perfis disponíveis (`*` marca o último usado) |
 | `ocp new <perfil>` | Cria a estrutura de um novo perfil |
+| `ocp import <perfil>` | Cria um perfil a partir da config global do OpenCode |
 | `ocp clone <origem> <novo>` | Copia um perfil inteiro, renomeando o agente principal |
+| `ocp rm <perfil>...` | Apaga perfis inteiros (`-f` pula a confirmação) |
+| `ocp clear <perfil>` | Esvazia as configurações do perfil, mantendo o perfil |
 | `ocp agents <perfil>` | Lista os agentes do perfil com sua `description:` |
 | `ocp skills <perfil>` | Lista as skills do perfil com sua `description:` |
+| `ocp commands <perfil>` | Lista os comandos do perfil com sua `description:` |
 | `ocp plugins <perfil>` | Lista os plugins (`.js`/`.ts`) do perfil |
+| `ocp agents rm <perfil> <nome>...` | Remove agentes do perfil |
+| `ocp skills rm <perfil> <nome>...` | Remove skills do perfil |
+| `ocp commands rm <perfil> <nome>...` | Remove comandos do perfil |
+| `ocp plugins rm <perfil> <nome>...` | Remove plugins do perfil |
 | `ocp current` | Mostra o último perfil usado |
 | `ocp path <perfil>` | Mostra o caminho absoluto do perfil |
 | `ocp completion [bash\|zsh]` | Gera o script de autocomplete |
@@ -174,6 +194,8 @@ Os perfis ficam em `$OCP_PROFILES_DIR` (padrão `~/.config/opencode-profiles/`):
 ```
 ~/.config/opencode-profiles/
 ├── .current                     # último perfil usado (gerenciado pelo ocp)
+├── .homes/                      # HOMEs sombra (só symlinks, gerado pelo ocp)
+│   └── backend/
 ├── backend/
 │   ├── opencode.json
 │   ├── agent/
@@ -184,11 +206,18 @@ Os perfis ficam em `$OCP_PROFILES_DIR` (padrão `~/.config/opencode-profiles/`):
 │   │   │   └── SKILL.md
 │   │   └── migrar-db/
 │   │       └── SKILL.md
+│   ├── command/
+│   │   └── commit.md
 │   └── plugin/
 │       └── hooks.ts
 └── frontend/
     └── ...
 ```
+
+O OpenCode lê tanto a forma singular quanto a plural de cada diretório
+(`agent/` e `agents/`, `skill/` e `skills/`, e assim por diante). O `ocp` cria a
+forma acima, mas lista e remove itens das duas — então um perfil importado da sua
+configuração global funciona sem reorganizar nada.
 
 `ocp new backend` gera:
 
@@ -230,50 +259,138 @@ As colunas de `ocp agents`/`ocp skills` vêm justamente desse `description:`.
 Arquivos sem frontmatter não quebram a listagem — aparecem como
 `(sem description)`.
 
-## Como o `OPENCODE_CONFIG_DIR` funciona
+## Como o isolamento funciona
 
-Ativar um perfil é simplesmente rodar o `opencode` com
-`OPENCODE_CONFIG_DIR` apontando para o diretório do perfil. É o próprio OpenCode
-que, a partir daí, carrega `opencode.json`, `agent/`, `skills/` e `plugin/` de lá:
+Este é o coração do `ocp`, e o caminho óbvio **não funciona**.
 
-```bash
-OPENCODE_CONFIG_DIR=~/.config/opencode-profiles/backend opencode
-```
+### Por que `OPENCODE_CONFIG_DIR` não basta
 
-O `ocp` monta esse ambiente e **substitui o próprio processo** pelo `opencode`
-(`syscall.Exec`), então sinais, `stdin`/`stdout` e o código de saída se comportam
-como se você tivesse chamado o `opencode` diretamente — o `ocp` não fica no meio do
-caminho. Se o `exec` falhar por algum motivo, há um fallback via `os/exec` que
-propaga o código de saída.
-
-A precedência de configuração do OpenCode (global → projeto → variáveis de
-ambiente) está documentada em <https://opencode.ai/docs/config/>. O `ocp` mexe
-apenas na camada apontada por `OPENCODE_CONFIG_DIR`; a configuração por projeto
-(`opencode.json` ou `.opencode/` na raiz do repositório) continua valendo por
-cima.
-
-### O que um perfil *não* isola
-
-Um perfil **acrescenta e sobrescreve** uma camada de configuração — ele não
-transforma o OpenCode numa instalação limpa. Na prática, verificado com
-`opencode agent list`:
+`OPENCODE_CONFIG_DIR` *acrescenta* um diretório de configuração — ele não
+substitui o global. Medido no opencode 1.18.5, com a variável apontando para um
+diretório **vazio**:
 
 ```console
-$ ocp backend agent list | grep -E '^\S+ \('
-...
-backend (primary)      # <- só aparece no perfil backend
-revisor (all)          # <- idem
-
-$ ocp frontend agent list | grep -E '^\S+ \('
-...
-frontend (primary)     # <- só aparece no perfil frontend
+$ OPENCODE_CONFIG_DIR=$(mktemp -d) opencode agent list | grep -cE '^\S+ \('
+26        # os 26 agentes globais continuam lá
 ```
 
-Mas agentes e skills registrados por **plugins instalados globalmente** (os
-listados em `~/.config/opencode/opencode.json`, por exemplo) continuam
-aparecendo em todos os perfis, mesmo com `OPENCODE_CONFIG_DIR` apontando para um
-diretório vazio. Se você precisa de isolamento total, `opencode --pure` ignora
-plugins externos.
+Os agentes de `~/.config/opencode`, os de `~/.opencode` e as skills trazidas por
+plugins instalados globalmente continuam todos carregando. `--pure` também não
+resolve: ele desliga plugins externos, mas não os diretórios de configuração.
+
+O único ponto que move todas essas raízes de uma vez é o **`$HOME`**.
+
+### O HOME sombra
+
+Por padrão, o `ocp` monta para cada perfil um `$HOME` sintético em
+`$OCP_PROFILES_DIR/.homes/<perfil>/`. Ele espelha o home real por links
+simbólicos — para que `git`, `ssh`, `gh` e o resto continuem funcionando
+normalmente — mas troca exatamente as três raízes de onde vem o vazamento:
+
+```
+.homes/backend/
+├── .gitconfig -> ~/.gitconfig          # espelhado
+├── .ssh       -> ~/.ssh                # espelhado
+├── .local     -> ~/.local              # espelhado
+└── .config/
+    ├── gh     -> ~/.config/gh          # espelhado
+    └── opencode -> <o perfil>          # TROCADO
+                                        # .opencode e .claude: ausentes
+```
+
+Dados, cache e estado continuam apontando para os diretórios reais via
+`XDG_DATA_HOME`, `XDG_CACHE_HOME` e `XDG_STATE_HOME` — ou seja, **autenticação,
+sessões e o banco do OpenCode são compartilhados** entre todos os perfis. Você
+não precisa logar de novo a cada perfil.
+
+O HOME sombra é remontado a cada execução (links novos entram, obsoletos saem),
+então ele nunca fica dessincronizado do seu home real. Ele contém **apenas
+symlinks**: apagá-lo não toca em nada de verdade.
+
+### O resultado
+
+```console
+$ opencode debug skill | jq length          # instalação global
+24
+
+$ ocp novo-perfil debug skill | jq length   # perfil isolado
+1                                           # só a skill built-in
+```
+
+Um perfil novo não enxerga superpowers, ponytail, as skills do Claude Code, nem
+nada de `~/.opencode`. É exatamente o que você quer para instalar plugins
+diferentes em cada perfil e testá-los sem interferência:
+
+```bash
+ocp new teste-plugin-x
+# edite o opencode.json do perfil para instalar só o plugin X
+ocp teste-plugin-x
+```
+
+### Voltando ao modo antigo
+
+Se você quiser o comportamento de camada — o perfil somado à configuração
+global, sem `HOME` sombra:
+
+```bash
+ocp --shared backend        # pontual
+export OCP_SHARED_HOME=1    # permanente
+```
+
+Nesse modo o `ocp` apenas define `OPENCODE_CONFIG_DIR`, como antes.
+
+### Sobre o processo
+
+O `ocp` monta o ambiente e **substitui o próprio processo** pelo `opencode`
+(`syscall.Exec`), então sinais, `stdin`/`stdout` e o código de saída se comportam
+como se você tivesse chamado o `opencode` diretamente — o `ocp` não fica no meio
+do caminho. Se o `exec` falhar, há um fallback via `os/exec` que propaga o código
+de saída.
+
+A configuração por projeto (`opencode.json` ou `.opencode/` na raiz do
+repositório) continua valendo por cima do perfil, nos dois modos. A precedência
+completa está em <https://opencode.ai/docs/config/>.
+
+## Gerenciando o conteúdo de um perfil
+
+### Importando a configuração global
+
+Para partir do que você já tem, em vez de começar do zero:
+
+```console
+$ ocp import lab
+perfil "lab" importado de /Users/voce/.config/opencode para /Users/voce/.config/opencode-profiles/lab
+ignorado: node_modules
+```
+
+`node_modules` fica de fora porque o OpenCode reinstala as dependências dos
+plugins sozinho — e ela responde por 6,4 MB dos 6,6 MB de um `~/.config/opencode`
+típico. Use `--from <dir>` para importar de outro lugar.
+
+### Removendo
+
+```bash
+ocp agents rm backend revisor          # remove um agente
+ocp skills rm backend deploy migrar    # remove várias skills
+ocp commands rm backend commit
+ocp plugins rm backend hooks
+
+ocp clear backend                      # esvazia agentes+skills+comandos+plugins
+ocp clear backend --only skills,plugins
+ocp rm backend                         # apaga o perfil inteiro
+```
+
+Os nomes casam tanto com o `name:` do frontmatter quanto com o nome do arquivo.
+Se algum nome não existir, **nada é removido** e o `ocp` lista o que há
+disponível. `clear` e `rm` pedem confirmação; `-f` pula. `ocp rm` também apaga o
+HOME sombra do perfil.
+
+O `TAB` completa os nomes dos itens do perfil:
+
+```console
+$ ocp skills rm backend dep<TAB>
+deploy
+```
 
 ## Variáveis de ambiente
 
@@ -281,7 +398,9 @@ plugins externos.
 | --- | --- | --- |
 | `OCP_PROFILES_DIR` | `~/.config/opencode-profiles` | Onde ficam os perfis (aceita `~`) |
 | `OCP_OPENCODE_BIN` | `opencode` | Binário a executar (útil para testar ou usar um build alternativo) |
-| `OPENCODE_CONFIG_DIR` | — | Definida **pelo** `ocp` ao abrir um perfil |
+| `OCP_SHARED_HOME` | — | Se definida, desliga o isolamento (igual a `--shared`) |
+| `HOME`, `XDG_CONFIG_HOME` | — | Redefinidas **pelo** `ocp` no modo isolado |
+| `OPENCODE_CONFIG_DIR` | — | Definida **pelo** `ocp` apenas no modo `--shared` |
 
 ## Desenvolvimento
 

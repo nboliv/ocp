@@ -244,7 +244,7 @@ func TestPathAndCurrent(t *testing.T) {
 	}
 }
 
-func TestRootLaunchesOpencodeWithConfigDir(t *testing.T) {
+func TestRootIsolatesProfileWithShadowHome(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 
@@ -253,14 +253,59 @@ func TestRootLaunchesOpencodeWithConfigDir(t *testing.T) {
 	if !h.launcher.called {
 		t.Fatal("launcher não foi chamado")
 	}
-	if got, want := h.launcher.envValue(profile.EnvConfigDir), h.store.Path("backend"); got != want {
-		t.Errorf("%s = %q, quer %q", profile.EnvConfigDir, got, want)
-	}
 	if got, want := strings.Join(h.launcher.args, " "), "--model opus -x arquivo.md"; got != want {
 		t.Errorf("args = %q, quer %q", got, want)
 	}
-	if h.launcher.bin == "" {
-		t.Error("binário vazio")
+
+	// O opencode roda num HOME sombra, não no home real.
+	shadow := h.launcher.envValue("HOME")
+	if want := h.store.HomePath("backend"); shadow != want {
+		t.Errorf("HOME = %q, quer %q", shadow, want)
+	}
+	if got, want := h.launcher.envValue("XDG_CONFIG_HOME"), filepath.Join(shadow, ".config"); got != want {
+		t.Errorf("XDG_CONFIG_HOME = %q, quer %q", got, want)
+	}
+
+	// E dentro dele, ~/.config/opencode É o perfil.
+	target, err := os.Readlink(filepath.Join(shadow, ".config", "opencode"))
+	if err != nil {
+		t.Fatalf("link .config/opencode: %v", err)
+	}
+	if want := h.store.Path("backend"); target != want {
+		t.Errorf(".config/opencode -> %q, quer %q", target, want)
+	}
+
+	// OPENCODE_CONFIG_DIR não é definida: no sandbox ela causaria carga dupla.
+	if got := h.launcher.envValue(profile.EnvConfigDir); got != "" {
+		t.Errorf("%s = %q, deveria ficar vazia no modo isolado", profile.EnvConfigDir, got)
+	}
+}
+
+func TestRootSharedModeKeepsGlobalConfig(t *testing.T) {
+	for _, args := range [][]string{{"--shared", "backend"}, {"--shared-home", "backend"}} {
+		t.Run(args[0], func(t *testing.T) {
+			h := newHarness(t)
+			h.mustRun("new", "backend")
+			h.mustRun(args...)
+
+			if got, want := h.launcher.envValue(profile.EnvConfigDir), h.store.Path("backend"); got != want {
+				t.Errorf("%s = %q, quer %q", profile.EnvConfigDir, got, want)
+			}
+			if got := h.launcher.envValue("HOME"); got == h.store.HomePath("backend") {
+				t.Error("modo compartilhado não deveria montar HOME sombra")
+			}
+		})
+	}
+}
+
+func TestRootSharedModeViaEnv(t *testing.T) {
+	h := newHarness(t)
+	t.Setenv(cmdutil.EnvSharedHome, "1")
+	h.mustRun("new", "backend")
+	h.mustRun("backend")
+
+	if got, want := h.launcher.envValue(profile.EnvConfigDir), h.store.Path("backend"); got != want {
+		t.Errorf("%s = %q, quer %q", profile.EnvConfigDir, got, want)
 	}
 }
 
@@ -302,8 +347,12 @@ func TestRootInteractivePicker(t *testing.T) {
 	if !strings.Contains(out, "1) backend") || !strings.Contains(out, "2) frontend") {
 		t.Errorf("menu = %q", out)
 	}
-	if got, want := h.launcher.envValue(profile.EnvConfigDir), h.store.Path("frontend"); got != want {
-		t.Errorf("perfil escolhido = %q, quer %q", got, want)
+	target, err := os.Readlink(filepath.Join(h.launcher.envValue("HOME"), ".config", "opencode"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := h.store.Path("frontend"); target != want {
+		t.Errorf("perfil escolhido = %q, quer %q", target, want)
 	}
 }
 

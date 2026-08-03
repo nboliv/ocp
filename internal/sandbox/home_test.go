@@ -1,0 +1,220 @@
+package sandbox
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// fakeHome monta um home real de mentira, com as entradas que importam.
+func fakeHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	mustWrite(t, filepath.Join(home, ".gitconfig"), "[user]\n")
+	mustWrite(t, filepath.Join(home, ".ssh", "id_ed25519"), "chave")
+	mustWrite(t, filepath.Join(home, ".config", "gh", "hosts.yml"), "github.com:\n")
+	mustWrite(t, filepath.Join(home, ".config", "opencode", "opencode.json"), `{"plugin":["global"]}`)
+	mustWrite(t, filepath.Join(home, ".config", "opencode", "agent", "global.md"), "---\nname: global\n---\n")
+	mustWrite(t, filepath.Join(home, ".opencode", "agent", "home.md"), "---\nname: home\n---\n")
+	mustWrite(t, filepath.Join(home, ".claude", "skills", "x", "SKILL.md"), "---\nname: x\n---\n")
+	return home
+}
+
+func mustWrite(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBuildIsolatesOpencodeRoots(t *testing.T) {
+	home := fakeHome(t)
+	prof := filepath.Join(t.TempDir(), "backend")
+	mustWrite(t, filepath.Join(prof, "opencode.json"), "{}")
+
+	h, err := Build(filepath.Join(t.TempDir(), "sombra"), home, prof)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// As três raízes de configuração global não podem existir no sombra.
+	for _, name := range Isolated {
+		if name == ".config" {
+			continue // .config é recriado, mas sem o opencode global
+		}
+		if _, err := os.Lstat(filepath.Join(h.Dir, name)); !os.IsNotExist(err) {
+			t.Errorf("%s deveria estar ausente do HOME sombra", name)
+		}
+	}
+
+	// .config/opencode aponta para o perfil, não para o global.
+	target, err := os.Readlink(filepath.Join(h.ConfigDir, "opencode"))
+	if err != nil {
+		t.Fatalf("link .config/opencode: %v", err)
+	}
+	if target != prof {
+		t.Errorf(".config/opencode -> %q, quer %q", target, prof)
+	}
+	if _, err := os.Stat(filepath.Join(h.ConfigDir, "opencode", "agent", "global.md")); !os.IsNotExist(err) {
+		t.Error("o agente global vazou para dentro do perfil")
+	}
+}
+
+func TestBuildMirrorsEverythingElse(t *testing.T) {
+	home := fakeHome(t)
+	prof := t.TempDir()
+
+	h, err := Build(filepath.Join(t.TempDir(), "sombra"), home, prof)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// git e ssh precisam continuar funcionando dentro do sandbox.
+	for _, rel := range []string{".gitconfig", ".ssh/id_ed25519", ".config/gh/hosts.yml"} {
+		path := filepath.Join(h.Dir, filepath.FromSlash(rel))
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%s não acessível no sombra: %v", rel, err)
+		}
+	}
+}
+
+func TestBuildIsIdempotentAndPrunes(t *testing.T) {
+	home := fakeHome(t)
+	prof := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "sombra")
+
+	if _, err := Build(dir, home, prof); err != nil {
+		t.Fatal(err)
+	}
+	// Uma entrada nova no home real aparece; uma removida some.
+	mustWrite(t, filepath.Join(home, ".netrc"), "machine x")
+	if err := os.Remove(filepath.Join(home, ".gitconfig")); err != nil {
+		t.Fatal(err)
+	}
+
+	h, err := Build(dir, home, prof)
+	if err != nil {
+		t.Fatalf("segundo Build: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(h.Dir, ".netrc")); err != nil {
+		t.Errorf(".netrc novo não foi espelhado: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(h.Dir, ".gitconfig")); !os.IsNotExist(err) {
+		t.Error("link obsoleto de .gitconfig não foi podado")
+	}
+}
+
+func TestBuildFollowsProfileChange(t *testing.T) {
+	home := fakeHome(t)
+	dir := filepath.Join(t.TempDir(), "sombra")
+	primeiro := t.TempDir()
+	segundo := t.TempDir()
+
+	if _, err := Build(dir, home, primeiro); err != nil {
+		t.Fatal(err)
+	}
+	h, err := Build(dir, home, segundo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := os.Readlink(filepath.Join(h.ConfigDir, "opencode"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target != segundo {
+		t.Errorf(".config/opencode -> %q, quer %q", target, segundo)
+	}
+}
+
+func TestBuildNeverTouchesRealHome(t *testing.T) {
+	home := fakeHome(t)
+	prof := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "sombra")
+
+	if _, err := Build(dir, home, prof); err != nil {
+		t.Fatal(err)
+	}
+	// Poda agressiva: um segundo Build não pode apagar nada do home real.
+	if _, err := Build(dir, home, prof); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{
+		".gitconfig", ".ssh/id_ed25519",
+		".config/opencode/opencode.json", ".opencode/agent/home.md", ".claude/skills/x/SKILL.md",
+	} {
+		if _, err := os.Stat(filepath.Join(home, filepath.FromSlash(rel))); err != nil {
+			t.Errorf("home real perdeu %s: %v", rel, err)
+		}
+	}
+}
+
+func TestBuildRejectsRealHome(t *testing.T) {
+	home := fakeHome(t)
+	if _, err := Build(home, home, t.TempDir()); err == nil {
+		t.Fatal("Build no próprio home deveria falhar")
+	}
+}
+
+func TestEnvKeepsDataDirsShared(t *testing.T) {
+	home := fakeHome(t)
+	prof := t.TempDir()
+	h, err := Build(filepath.Join(t.TempDir(), "sombra"), home, prof)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env := h.Env([]string{"PATH=/bin", "HOME=" + home}, home)
+	get := func(key string) string { return lookupEnv(env, key) }
+
+	if got := get("HOME"); got != h.Dir {
+		t.Errorf("HOME = %q, quer %q", got, h.Dir)
+	}
+	if got := get("XDG_CONFIG_HOME"); got != h.ConfigDir {
+		t.Errorf("XDG_CONFIG_HOME = %q, quer %q", got, h.ConfigDir)
+	}
+	// Auth, sessões e banco continuam compartilhados com o home real.
+	for key, want := range map[string]string{
+		"XDG_DATA_HOME":  filepath.Join(home, ".local", "share"),
+		"XDG_CACHE_HOME": filepath.Join(home, ".cache"),
+		"XDG_STATE_HOME": filepath.Join(home, ".local", "state"),
+	} {
+		if got := get(key); got != want {
+			t.Errorf("%s = %q, quer %q", key, got, want)
+		}
+	}
+	if strings.Count(strings.Join(env, " "), "HOME=") == 0 {
+		t.Error("HOME sumiu do ambiente")
+	}
+	if got := get("PATH"); got != "/bin" {
+		t.Errorf("PATH = %q, deveria ser preservado", got)
+	}
+}
+
+func TestEnvRespectsExistingXDG(t *testing.T) {
+	home := fakeHome(t)
+	h, err := Build(filepath.Join(t.TempDir(), "sombra"), home, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := h.Env([]string{"XDG_DATA_HOME=/dados/meus"}, home)
+	if got := lookupEnv(env, "XDG_DATA_HOME"); got != "/dados/meus" {
+		t.Errorf("XDG_DATA_HOME = %q, quer preservar o valor do usuário", got)
+	}
+}
+
+func TestEnvOverridesInheritedConfigHome(t *testing.T) {
+	home := fakeHome(t)
+	h, err := Build(filepath.Join(t.TempDir(), "sombra"), home, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Um XDG_CONFIG_HOME herdado apontando para o real destruiria o isolamento.
+	env := h.Env([]string{"XDG_CONFIG_HOME=" + filepath.Join(home, ".config")}, home)
+	if got := lookupEnv(env, "XDG_CONFIG_HOME"); got != h.ConfigDir {
+		t.Errorf("XDG_CONFIG_HOME = %q, quer %q", got, h.ConfigDir)
+	}
+}

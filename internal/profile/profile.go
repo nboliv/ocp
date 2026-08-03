@@ -21,10 +21,13 @@ const (
 	// onde estão agent/, skills/, plugin/ e opencode.json.
 	EnvConfigDir = "OPENCODE_CONFIG_DIR"
 
-	// AgentDir, SkillsDir e PluginDir são os subdiretórios de um perfil.
-	AgentDir  = "agent"
-	SkillsDir = "skills"
-	PluginDir = "plugin"
+	// AgentDir, SkillsDir, CommandDir e PluginDir são os subdiretórios criados
+	// pelo "ocp new". O OpenCode também lê as variantes singular/plural de cada
+	// um — ver Kind.Dirs.
+	AgentDir   = "agent"
+	SkillsDir  = "skills"
+	CommandDir = "command"
+	PluginDir  = "plugin"
 
 	// ConfigFile é o arquivo de configuração principal de um perfil.
 	ConfigFile = "opencode.json"
@@ -32,6 +35,8 @@ const (
 	SkillFile = "SKILL.md"
 
 	currentFile = ".current"
+	// homesDir guarda os HOMEs sombra usados para isolar cada perfil.
+	homesDir = ".homes"
 )
 
 // NotFoundError é retornado quando um perfil não existe. Ele carrega a lista
@@ -136,6 +141,11 @@ func (s *Store) Path(name string) string {
 	return filepath.Join(s.Root, name)
 }
 
+// HomePath devolve o caminho do HOME sombra usado para isolar o perfil.
+func (s *Store) HomePath(name string) string {
+	return filepath.Join(s.Root, homesDir, name)
+}
+
 // List devolve os nomes dos perfis existentes, em ordem alfabética.
 // Raiz inexistente não é erro: devolve lista vazia.
 func (s *Store) List() ([]string, error) {
@@ -217,7 +227,7 @@ func (s *Store) Create(name string) (string, error) {
 		return "", err
 	}
 
-	for _, sub := range []string{AgentDir, SkillsDir, PluginDir} {
+	for _, sub := range []string{AgentDir, SkillsDir, CommandDir, PluginDir} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
 			return "", fmt.Errorf("não foi possível criar %s: %w", filepath.Join(dir, sub), err)
 		}
@@ -336,6 +346,126 @@ func setDefaultAgent(configPath, agent string) error {
 		return err
 	}
 	return os.WriteFile(configPath, out, info.Mode().Perm())
+}
+
+// Delete remove o perfil inteiro do disco e limpa o registro de perfil atual
+// caso ele apontasse para o perfil removido.
+func (s *Store) Delete(name string) (string, error) {
+	dir, err := s.Resolve(name)
+	if err != nil {
+		return "", err
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return "", fmt.Errorf("não foi possível remover %s: %w", dir, err)
+	}
+	// O HOME sombra só contém symlinks; removê-lo não toca no home real.
+	if err := os.RemoveAll(s.HomePath(name)); err != nil {
+		return "", fmt.Errorf("não foi possível remover o HOME sombra: %w", err)
+	}
+	if current, _ := s.Current(); current == name {
+		os.Remove(filepath.Join(s.Root, currentFile))
+	}
+	return dir, nil
+}
+
+// importSkip são artefatos que o OpenCode regenera sozinho e que não fazem
+// sentido copiar para um perfil (node_modules chega a alguns MB).
+var importSkip = map[string]bool{
+	"node_modules": true,
+	".git":         true,
+}
+
+// DefaultConfigDir devolve o diretório de configuração global do OpenCode,
+// respeitando XDG_CONFIG_HOME.
+func DefaultConfigDir() (string, error) {
+	if v := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); v != "" {
+		base, err := expandHome(v)
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(base, "opencode"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("não foi possível determinar o diretório home: %w", err)
+	}
+	return filepath.Join(home, ".config", "opencode"), nil
+}
+
+// Import copia srcDir (por padrão a configuração global do OpenCode) para um
+// novo perfil, pulando artefatos regeneráveis como node_modules. Devolve o
+// caminho do perfil criado e o que foi ignorado.
+func (s *Store) Import(name, srcDir string) (string, []string, error) {
+	if err := ValidateName(name); err != nil {
+		return "", nil, err
+	}
+	info, err := os.Stat(srcDir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", nil, fmt.Errorf("configuração de origem não encontrada em %s", srcDir)
+		}
+		return "", nil, err
+	}
+	if !info.IsDir() {
+		return "", nil, fmt.Errorf("%s não é um diretório", srcDir)
+	}
+
+	dstDir := s.Path(name)
+	if _, err := os.Stat(dstDir); err == nil {
+		return "", nil, &ExistsError{Name: name, Dir: dstDir}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", nil, err
+	}
+	if sameOrInside(srcDir, dstDir) {
+		return "", nil, fmt.Errorf("origem %s e destino %s se sobrepõem", srcDir, dstDir)
+	}
+
+	var skipped []string
+	entries, err := os.ReadDir(srcDir)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+		return "", nil, err
+	}
+	for _, e := range entries {
+		if importSkip[e.Name()] {
+			skipped = append(skipped, e.Name())
+			continue
+		}
+		src := filepath.Join(srcDir, e.Name())
+		dst := filepath.Join(dstDir, e.Name())
+		if e.IsDir() {
+			err = copyDir(src, dst)
+		} else {
+			err = copyFile(src, dst, e)
+		}
+		if err != nil {
+			os.RemoveAll(dstDir)
+			return "", nil, err
+		}
+	}
+
+	// Um perfil importado precisa dos diretórios padrão para que "ocp skills",
+	// "ocp plugins" etc. tenham onde escrever depois.
+	for _, sub := range []string{AgentDir, SkillsDir, CommandDir, PluginDir} {
+		if err := os.MkdirAll(filepath.Join(dstDir, sub), 0o755); err != nil {
+			os.RemoveAll(dstDir)
+			return "", nil, err
+		}
+	}
+	return dstDir, skipped, nil
+}
+
+// sameOrInside informa se a e b são o mesmo caminho ou se um contém o outro.
+func sameOrInside(a, b string) bool {
+	a = filepath.Clean(a)
+	b = filepath.Clean(b)
+	if a == b {
+		return true
+	}
+	return strings.HasPrefix(b, a+string(filepath.Separator)) ||
+		strings.HasPrefix(a, b+string(filepath.Separator))
 }
 
 // Current devolve o último perfil usado, ou "" se não houver registro.

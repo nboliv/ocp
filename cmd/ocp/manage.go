@@ -1,0 +1,211 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/nboliv/ocp/internal/cmdutil"
+	"github.com/nboliv/ocp/internal/profile"
+)
+
+func newImportCmd(env *cmdutil.Env) *cobra.Command {
+	var from string
+
+	cmd := &cobra.Command{
+		Use:   "import <perfil>",
+		Short: "Cria um perfil a partir da configuração global do OpenCode",
+		Long: "Copia a configuração global do OpenCode (~/.config/opencode, ou o\n" +
+			"diretório indicado por --from) para um novo perfil.\n\n" +
+			"node_modules e .git são ignorados: o OpenCode reinstala as dependências\n" +
+			"dos plugins sozinho, e copiá-las custa vários MB por perfil.",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: cobra.NoFileCompletions,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			src := from
+			if src == "" {
+				var err error
+				if src, err = profile.DefaultConfigDir(); err != nil {
+					return err
+				}
+			}
+			dir, skipped, err := env.Store.Import(args[0], src)
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			fmt.Fprintf(out, "perfil %q importado de %s para %s\n", args[0], src, dir)
+			if len(skipped) > 0 {
+				fmt.Fprintf(out, "ignorado: %s\n", strings.Join(skipped, ", "))
+			}
+			fmt.Fprintf(out, "\nabra com: ocp %s\n", args[0])
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&from, "from", "",
+		"diretório de origem (padrão: a configuração global do OpenCode)")
+	return cmd
+}
+
+func newRemoveCmd(env *cmdutil.Env) *cobra.Command {
+	var force bool
+
+	cmd := &cobra.Command{
+		Use:     "rm <perfil>...",
+		Aliases: []string{"remove", "delete"},
+		Short:   "Remove perfis inteiros",
+		Long: "Apaga o diretório do perfil e o HOME sombra usado para isolá-lo.\n" +
+			"Pede confirmação, a menos que -f seja passado.",
+		Args:              cobra.MinimumNArgs(1),
+		ValidArgsFunction: cmdutil.CompleteProfiles(-1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Resolve tudo antes de apagar qualquer coisa.
+			dirs := make([]string, 0, len(args))
+			for _, name := range args {
+				dir, err := env.Store.Resolve(name)
+				if err != nil {
+					return err
+				}
+				dirs = append(dirs, dir)
+			}
+
+			out := cmd.OutOrStdout()
+			if !force {
+				fmt.Fprintln(out, "os seguintes perfis serão apagados:")
+				for _, dir := range dirs {
+					fmt.Fprintf(out, "  %s\n", dir)
+				}
+				ok, err := confirm(cmd.InOrStdin(), out, "apagar?")
+				if err != nil {
+					return err
+				}
+				if !ok {
+					fmt.Fprintln(out, "cancelado")
+					return nil
+				}
+			}
+
+			for _, name := range args {
+				dir, err := env.Store.Delete(name)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(out, "perfil %q removido (%s)\n", name, dir)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "não pedir confirmação")
+	return cmd
+}
+
+func newClearCmd(env *cmdutil.Env) *cobra.Command {
+	var (
+		force    bool
+		selected []string
+	)
+
+	cmd := &cobra.Command{
+		Use:   "clear <perfil>",
+		Short: "Remove as configurações de um perfil, mantendo o perfil",
+		Long: "Apaga agentes, skills, comandos e plugins do perfil, preservando o\n" +
+			"diretório e o opencode.json. Use --only para limitar a alguns tipos:\n\n" +
+			"  ocp clear backend --only skills,plugins\n\n" +
+			"Para apagar o perfil inteiro, use \"ocp rm\".",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: cmdutil.CompleteProfiles(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := env.Store.Resolve(args[0])
+			if err != nil {
+				return err
+			}
+			kinds, err := parseKinds(selected)
+			if err != nil {
+				return err
+			}
+
+			// Mostra o que será apagado antes de perguntar.
+			var doomed []profile.Entry
+			for _, k := range kinds {
+				entries, err := profile.List(dir, k)
+				if err != nil {
+					return err
+				}
+				doomed = append(doomed, entries...)
+			}
+
+			out := cmd.OutOrStdout()
+			if len(doomed) == 0 {
+				fmt.Fprintf(out, "nada a remover em %s\n", dir)
+				return nil
+			}
+			if !force {
+				fmt.Fprintf(out, "%d %s de %q %s apagad%s:\n", len(doomed),
+					pluralize(len(doomed), "item", "itens"), args[0],
+					pluralize(len(doomed), "será", "serão"), pluralize(len(doomed), "o", "os"))
+				for _, e := range doomed {
+					fmt.Fprintf(out, "  %s\n", e.Path)
+				}
+				ok, err := confirm(cmd.InOrStdin(), out, "apagar?")
+				if err != nil {
+					return err
+				}
+				if !ok {
+					fmt.Fprintln(out, "cancelado")
+					return nil
+				}
+			}
+
+			removed, err := profile.Clear(dir, kinds...)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "%d %s removid%s de %q\n", len(removed),
+				pluralize(len(removed), "item", "itens"),
+				pluralize(len(removed), "o", "os"), args[0])
+			return nil
+		},
+	}
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "não pedir confirmação")
+	cmd.Flags().StringSliceVar(&selected, "only", nil,
+		"limita aos tipos indicados: agents, skills, commands, plugins")
+	return cmd
+}
+
+// parseKinds converte a lista de --only em Kinds; vazio significa todos.
+func parseKinds(values []string) ([]profile.Kind, error) {
+	if len(values) == 0 {
+		return profile.AllKinds, nil
+	}
+	seen := make(map[profile.Kind]bool, len(values))
+	var kinds []profile.Kind
+	for _, v := range values {
+		k, err := profile.ParseKind(v)
+		if err != nil {
+			return nil, err
+		}
+		if !seen[k] {
+			seen[k] = true
+			kinds = append(kinds, k)
+		}
+	}
+	return kinds, nil
+}
+
+// confirm faz uma pergunta sim/não. Qualquer coisa diferente de "s"/"y"/"sim"
+// conta como não.
+func confirm(in io.Reader, out io.Writer, question string) (bool, error) {
+	fmt.Fprintf(out, "%s [s/N]: ", question)
+	line, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil && err != io.EOF {
+		return false, err
+	}
+	switch strings.ToLower(strings.TrimSpace(line)) {
+	case "s", "sim", "y", "yes":
+		return true, nil
+	}
+	return false, nil
+}

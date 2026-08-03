@@ -51,13 +51,16 @@ func newRootCmd(env *cmdutil.Env) *cobra.Command {
 	cmd.AddCommand(
 		newListCmd(env),
 		newNewCmd(env),
+		newImportCmd(env),
 		newCloneCmd(env),
-		newAgentsCmd(env),
-		newSkillsCmd(env),
-		newPluginsCmd(env),
+		newRemoveCmd(env),
+		newClearCmd(env),
 		newCurrentCmd(env),
 		newPathCmd(env),
 	)
+	for _, k := range profile.AllKinds {
+		cmd.AddCommand(newKindCmd(env, k))
+	}
 	return cmd
 }
 
@@ -72,18 +75,26 @@ func completeRoot(_ *cobra.Command, args []string, toComplete string) ([]string,
 }
 
 func runRoot(cmd *cobra.Command, env *cmdutil.Env, args []string) error {
-	if len(args) > 0 {
+	// O root tem DisableFlagParsing (para repassar as flags do opencode
+	// intactas), então as poucas flags do próprio ocp são tratadas à mão, antes
+	// do nome do perfil.
+	shared := os.Getenv(cmdutil.EnvSharedHome) != ""
+	for len(args) > 0 {
 		switch args[0] {
 		case "-h", "--help", "help":
 			return cmd.Help()
 		case "-v", "--version":
-			// O root tem DisableFlagParsing, então tratamos --version aqui.
 			fmt.Fprintf(cmd.OutOrStdout(), "ocp %s\n", cmd.Root().Version)
 			return nil
+		case "--shared", "--shared-home":
+			shared = true
+			args = args[1:]
+			continue
 		}
 		if strings.HasPrefix(args[0], "-") {
 			return fmt.Errorf("flag desconhecida %q — use \"ocp <perfil> %s\" para repassá-la ao opencode", args[0], args[0])
 		}
+		break
 	}
 
 	var name string
@@ -111,7 +122,10 @@ func runRoot(cmd *cobra.Command, env *cmdutil.Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	envVars := cmdutil.WithEnv(os.Environ(), profile.EnvConfigDir, dir)
+	envVars, err := cmdutil.LaunchEnv(env.Store, name, dir, shared)
+	if err != nil {
+		return err
+	}
 	return env.Launcher.Launch(bin, rest, envVars)
 }
 

@@ -29,21 +29,27 @@ const (
 	BinMarker = ".ocp-bin"
 )
 
-// strictTemplate é o conteúdo do .ocp-strict. Ninguém o lê: existe para
+// strictText devolve o conteúdo do .ocp-strict. Ninguém o lê: existe para
 // explicar o arquivo a quem o encontrar no perfil.
-const strictTemplate = `Perfil em modo estrito.
-
-O ocp abre este perfil com:
-  OPENCODE_DISABLE_EXTERNAL_SKILLS=1   ignora .claude/skills e .agents/skills
-  OPENCODE_DISABLE_PROJECT_CONFIG=1    ignora o .opencode/ do projeto
-
+//
+// A lista de variáveis é gerada a partir de StrictEnv, e não escrita à mão,
+// para que a explicação não possa divergir do que o launch realmente define.
+func strictText() string {
+	var b strings.Builder
+	b.WriteString("Perfil em modo estrito.\n\nO ocp abre este perfil com:\n")
+	for _, v := range StrictEnv {
+		fmt.Fprintf(&b, "  %-34s   %s\n", v.Key+"="+v.Value, v.Note)
+	}
+	b.WriteString(`
 Com isso o perfil enxerga apenas a própria configuração, mesmo quando o
 opencode é aberto de um diretório que alcança o home real. O custo é que as
 skills instaladas em <perfil>/.agents (via "npx skills") também deixam de
 carregar, e a configuração de projeto para de valer.
 
 Este arquivo é o que liga o modo. Apague-o para voltar ao padrão.
-`
+`)
+	return b.String()
+}
 
 // Strict informa se o perfil roda em modo estrito.
 func (s *Store) Strict(name string) bool {
@@ -68,10 +74,18 @@ func (s *Store) SetStrict(name string, on bool) error {
 		}
 		return nil
 	}
-	if err := os.WriteFile(marker, []byte(strictTemplate), 0o644); err != nil {
+	if err := os.WriteFile(marker, []byte(strictText()), filePerm); err != nil {
 		return fmt.Errorf("não foi possível ligar o modo estrito: %w", err)
 	}
 	return nil
+}
+
+// StrictVar é uma variável que o modo estrito acrescenta ao launch. Note diz o
+// que ela desliga, e é o que o marcador do perfil mostra a quem o abrir.
+type StrictVar struct {
+	Key   string
+	Value string
+	Note  string
 }
 
 // StrictEnv são as variáveis que o modo estrito acrescenta ao launch.
@@ -79,9 +93,9 @@ func (s *Store) SetStrict(name string, on bool) error {
 // Medido no opencode 1.18.10, abrindo de um diretório dentro do home sem
 // repositório git acima (o pior caso): 37 skills carregadas sem elas, 2 com
 // elas — a built-in e a do próprio perfil.
-var StrictEnv = [][2]string{
-	{"OPENCODE_DISABLE_EXTERNAL_SKILLS", "1"},
-	{"OPENCODE_DISABLE_PROJECT_CONFIG", "1"},
+var StrictEnv = []StrictVar{
+	{"OPENCODE_DISABLE_EXTERNAL_SKILLS", "1", "ignora .claude/skills e .agents/skills"},
+	{"OPENCODE_DISABLE_PROJECT_CONFIG", "1", "ignora o .opencode/ do projeto"},
 }
 
 // AgentsSkillsDir é onde o "npx skills -g" instala dentro de um perfil, porque
@@ -148,7 +162,7 @@ func (s *Store) SetBin(name, bin string) error {
 		}
 		return nil
 	}
-	if err := os.WriteFile(marker, []byte(bin+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(marker, []byte(bin+"\n"), filePerm); err != nil {
 		return fmt.Errorf("não foi possível fixar o binário do perfil: %w", err)
 	}
 	return nil

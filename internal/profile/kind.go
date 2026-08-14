@@ -23,6 +23,9 @@ const (
 // AllKinds lista todos os tipos, na ordem em que fazem sentido para o usuário.
 var AllKinds = []Kind{KindAgent, KindSkill, KindCommand, KindPlugin}
 
+// pluginExts são as extensões reconhecidas pelo OpenCode em plugin/.
+var pluginExts = map[string]bool{".js": true, ".ts": true}
+
 // ParseKind converte o nome usado na CLI para um Kind.
 func ParseKind(s string) (Kind, error) {
 	switch strings.ToLower(strings.TrimSpace(s)) {

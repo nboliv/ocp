@@ -30,7 +30,16 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
+
+	"github.com/nboliv/ocp/internal/xdg"
+)
+
+// Permissões do que o sandbox cria. O HOME sombra e o .config dentro dele são
+// do usuário e de mais ninguém; o .agents do perfil segue a permissão do
+// próprio perfil, porque é lá que ele mora.
+const (
+	dirPerm     = 0o755
+	privatePerm = 0o700
 )
 
 // Isolated são as entradas do home real que o sandbox não espelha, porque é
@@ -70,7 +79,7 @@ func Build(dir, realHome, profileDir string) (*Home, error) {
 	if dir == realHome {
 		return nil, fmt.Errorf("o HOME sombra não pode ser o próprio home (%s)", dir)
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(dir, privatePerm); err != nil {
 		return nil, fmt.Errorf("não foi possível criar o HOME sombra: %w", err)
 	}
 
@@ -89,7 +98,7 @@ func Build(dir, realHome, profileDir string) (*Home, error) {
 
 	// Nível 2: espelha ~/.config, menos opencode (que vira o perfil).
 	configDir := filepath.Join(dir, ".config")
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
+	if err := os.MkdirAll(configDir, privatePerm); err != nil {
 		return nil, err
 	}
 	realConfig := filepath.Join(realHome, ".config")
@@ -107,7 +116,7 @@ func Build(dir, realHome, profileDir string) (*Home, error) {
 	// no HOME sombra — para que clone/import o levem junto e para que apagar o
 	// sombra continue não destruindo nada.
 	agents := filepath.Join(profileDir, AgentsDir)
-	if err := os.MkdirAll(agents, 0o755); err != nil {
+	if err := os.MkdirAll(agents, dirPerm); err != nil {
 		return nil, fmt.Errorf("não foi possível criar %s: %w", agents, err)
 	}
 	if err := replaceSymlink(filepath.Join(dir, AgentsDir), agents); err != nil {
@@ -184,50 +193,28 @@ func replaceSymlink(link, target string) error {
 // (o padrão) mantém tudo isso compartilhado com o home real.
 func (h *Home) Env(base []string, realHome, dataHome string) []string {
 	env := base
-	env = withEnv(env, "HOME", h.Dir)
-	env = withEnv(env, "XDG_CONFIG_HOME", h.ConfigDir)
+	env = xdg.Set(env, xdg.Home, h.Dir)
+	env = xdg.Set(env, xdg.ConfigHome, h.ConfigDir)
 
 	// Dados, cache e estado continuam compartilhados: é onde ficam auth.json,
 	// as sessões e o banco. Se o usuário já define os XDG, respeitamos.
-	for _, xdg := range []struct{ key, fallback string }{
-		{"XDG_DATA_HOME", filepath.Join(realHome, ".local", "share")},
-		{"XDG_CACHE_HOME", filepath.Join(realHome, ".cache")},
-		{"XDG_STATE_HOME", filepath.Join(realHome, ".local", "state")},
+	for _, v := range []struct{ key, fallback string }{
+		{xdg.DataHome, filepath.Join(realHome, ".local", "share")},
+		{xdg.CacheHome, filepath.Join(realHome, ".cache")},
+		{xdg.StateHome, filepath.Join(realHome, ".local", "state")},
 	} {
-		value := lookupEnv(base, xdg.key)
+		value := xdg.Lookup(base, v.key)
 		if value == "" {
-			value = xdg.fallback
+			value = v.fallback
 		}
-		env = withEnv(env, xdg.key, value)
+		env = xdg.Set(env, v.key, value)
 	}
 
 	// O isolamento de dados vem depois e vence até um XDG_DATA_HOME herdado —
 	// pelo mesmo motivo do XDG_CONFIG_HOME: herdar o do ambiente devolveria o
 	// perfil para os dados de onde ele deveria estar saindo.
 	if dataHome != "" {
-		env = withEnv(env, "XDG_DATA_HOME", dataHome)
+		env = xdg.Set(env, xdg.DataHome, dataHome)
 	}
 	return env
-}
-
-func lookupEnv(env []string, key string) string {
-	prefix := key + "="
-	for _, kv := range env {
-		if strings.HasPrefix(kv, prefix) {
-			return strings.TrimPrefix(kv, prefix)
-		}
-	}
-	return ""
-}
-
-func withEnv(base []string, key, value string) []string {
-	prefix := key + "="
-	out := make([]string, 0, len(base)+1)
-	for _, kv := range base {
-		if strings.HasPrefix(kv, prefix) {
-			continue
-		}
-		out = append(out, kv)
-	}
-	return append(out, prefix+value)
 }

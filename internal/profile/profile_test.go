@@ -236,7 +236,7 @@ func TestCloneCopiesAndRenamesAgent(t *testing.T) {
 	if got := readFile(t, filepath.Join(dstDir, PluginDir, "hooks.ts")); got != "export default {}\n" {
 		t.Errorf("plugin não copiado corretamente: %q", got)
 	}
-	skills, err := ListSkills(dstDir)
+	skills, err := List(dstDir, KindSkill)
 	if err != nil || len(skills) != 1 || skills[0].Name != "deploy" {
 		t.Errorf("skills após clone = %v (err=%v)", skills, err)
 	}

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nboliv/ocp/internal/xdg"
 )
 
 // fakeHome monta um home real de mentira, com as entradas que importam.
@@ -228,7 +230,7 @@ func TestEnvKeepsDataDirsShared(t *testing.T) {
 	}
 
 	env := h.Env([]string{"PATH=/bin", "HOME=" + home}, home, "")
-	get := func(key string) string { return lookupEnv(env, key) }
+	get := func(key string) string { return xdg.Lookup(env, key) }
 
 	if got := get("HOME"); got != h.Dir {
 		t.Errorf("HOME = %q, quer %q", got, h.Dir)
@@ -261,7 +263,7 @@ func TestEnvRespectsExistingXDG(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := h.Env([]string{"XDG_DATA_HOME=/dados/meus"}, home, "")
-	if got := lookupEnv(env, "XDG_DATA_HOME"); got != "/dados/meus" {
+	if got := xdg.Lookup(env, "XDG_DATA_HOME"); got != "/dados/meus" {
 		t.Errorf("XDG_DATA_HOME = %q, quer preservar o valor do usuário", got)
 	}
 }
@@ -277,11 +279,11 @@ func TestEnvIsolaDadosQuandoPedido(t *testing.T) {
 
 	env := h.Env([]string{"PATH=/bin"}, home, dados)
 
-	if got := lookupEnv(env, "XDG_DATA_HOME"); got != dados {
+	if got := xdg.Lookup(env, "XDG_DATA_HOME"); got != dados {
 		t.Errorf("XDG_DATA_HOME = %q, quer %q", got, dados)
 	}
 	// Cache e estado seguem compartilhados: o que separa contas é o data.
-	if got, want := lookupEnv(env, "XDG_CACHE_HOME"), filepath.Join(home, ".cache"); got != want {
+	if got, want := xdg.Lookup(env, "XDG_CACHE_HOME"), filepath.Join(home, ".cache"); got != want {
 		t.Errorf("XDG_CACHE_HOME = %q, quer %q", got, want)
 	}
 }
@@ -297,7 +299,7 @@ func TestEnvIsolamentoDeDadosVenceOAmbiente(t *testing.T) {
 	dados := filepath.Join(t.TempDir(), "dados", "backend")
 
 	env := h.Env([]string{"XDG_DATA_HOME=" + filepath.Join(home, ".local", "share")}, home, dados)
-	if got := lookupEnv(env, "XDG_DATA_HOME"); got != dados {
+	if got := xdg.Lookup(env, "XDG_DATA_HOME"); got != dados {
 		t.Errorf("XDG_DATA_HOME = %q, quer %q", got, dados)
 	}
 	if strings.Count(strings.Join(env, " "), "XDG_DATA_HOME=") != 1 {
@@ -313,7 +315,7 @@ func TestEnvOverridesInheritedConfigHome(t *testing.T) {
 	}
 	// Um XDG_CONFIG_HOME herdado apontando para o real destruiria o isolamento.
 	env := h.Env([]string{"XDG_CONFIG_HOME=" + filepath.Join(home, ".config")}, home, "")
-	if got := lookupEnv(env, "XDG_CONFIG_HOME"); got != h.ConfigDir {
+	if got := xdg.Lookup(env, "XDG_CONFIG_HOME"); got != h.ConfigDir {
 		t.Errorf("XDG_CONFIG_HOME = %q, quer %q", got, h.ConfigDir)
 	}
 }

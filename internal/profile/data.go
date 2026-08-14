@@ -21,7 +21,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
+
+	"github.com/nboliv/ocp/internal/xdg"
 )
 
 const (
@@ -90,28 +91,31 @@ func (s *Store) SetDataIsolated(name string, on bool) error {
 	}
 
 	data := fmt.Sprintf(markerTemplate, s.DataPath(name))
-	if err := os.WriteFile(marker, []byte(data), 0o644); err != nil {
+	if err := os.WriteFile(marker, []byte(data), filePerm); err != nil {
 		return fmt.Errorf("não foi possível ligar o isolamento de dados: %w", err)
 	}
-	// O diretório precisa existir antes do launch: o OpenCode escreve nele.
-	if err := os.MkdirAll(s.DataPath(name), 0o700); err != nil {
-		return fmt.Errorf("não foi possível criar o diretório de dados: %w", err)
-	}
-	return nil
+	_, err = s.EnsureDataDir(name)
+	return err
 }
 
 // DefaultDataHome devolve a raiz de dados que o OpenCode usa por padrão,
 // respeitando $XDG_DATA_HOME e caindo em ~/.local/share. É a raiz, não o
 // diretório do OpenCode dentro dela.
 func DefaultDataHome() (string, error) {
-	if v := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); v != "" {
-		return expandHome(v)
+	return xdg.Base(xdg.DataHome, ".local", "share")
+}
+
+// EnsureDataDir cria, se preciso, e devolve o XDG_DATA_HOME do perfil.
+//
+// O diretório precisa existir antes do launch: o OpenCode escreve nele. Marcar
+// o perfil e abri-lo são caminhos diferentes que chegam aqui, e os dois têm que
+// criar com a mesma permissão — é onde ficam as credenciais.
+func (s *Store) EnsureDataDir(name string) (string, error) {
+	dir := s.DataPath(name)
+	if err := os.MkdirAll(dir, privatePerm); err != nil {
+		return "", fmt.Errorf("não foi possível criar o diretório de dados: %w", err)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("não foi possível determinar o diretório home: %w", err)
-	}
-	return filepath.Join(home, ".local", "share"), nil
+	return dir, nil
 }
 
 // CredentialsPresent devolve, em ordem, os CredentialFiles que existem dentro
@@ -151,7 +155,7 @@ func SeedCredentials(dstHome, srcHome string) ([]string, error) {
 		if _, err := os.Stat(dst); err == nil {
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		if err := os.MkdirAll(filepath.Dir(dst), privatePerm); err != nil {
 			return copied, err
 		}
 		// A permissão vem da origem: o auth.json do OpenCode é 0600 e tem que

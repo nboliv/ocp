@@ -88,17 +88,3 @@ func LookBinFor(store *profile.Store, name string) (string, error) {
 	}
 	return path, nil
 }
-
-// WithEnv devolve uma cópia de base com key=value definido (substituindo
-// qualquer ocorrência anterior da mesma chave).
-func WithEnv(base []string, key, value string) []string {
-	prefix := key + "="
-	out := make([]string, 0, len(base)+1)
-	for _, kv := range base {
-		if len(kv) >= len(prefix) && kv[:len(prefix)] == prefix {
-			continue
-		}
-		out = append(out, kv)
-	}
-	return append(out, prefix+value)
-}

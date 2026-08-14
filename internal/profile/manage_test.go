@@ -45,7 +45,7 @@ func TestListScansBothDirVariants(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "plugins", "extra.js"), "export default {}\n")
 	writeFile(t, filepath.Join(dir, "skill", "antiga", SkillFile), "---\nname: antiga\n---\n")
 
-	agents, err := ListAgents(dir)
+	agents, err := List(dir, KindAgent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestListScansBothDirVariants(t *testing.T) {
 		t.Errorf("agentes = %q", got)
 	}
 
-	commands, err := ListCommands(dir)
+	commands, err := List(dir, KindCommand)
 	if err != nil || len(commands) != 1 || commands[0].Name != "deploy" {
 		t.Errorf("comandos = %+v (err=%v)", commands, err)
 	}
@@ -65,12 +65,12 @@ func TestListScansBothDirVariants(t *testing.T) {
 		t.Errorf("description = %q", commands[0].Description)
 	}
 
-	plugins, err := ListPlugins(dir)
+	plugins, err := List(dir, KindPlugin)
 	if err != nil || len(plugins) != 1 || plugins[0].Name != "extra" {
 		t.Errorf("plugins = %+v (err=%v)", plugins, err)
 	}
 
-	skills, err := ListSkills(dir)
+	skills, err := List(dir, KindSkill)
 	if err != nil || len(skills) != 1 || skills[0].Name != "antiga" {
 		t.Errorf("skills = %+v (err=%v)", skills, err)
 	}
@@ -159,7 +159,7 @@ func TestClear(t *testing.T) {
 	if err != nil || len(removed) != 1 {
 		t.Fatalf("Clear(skills) = %v, %v", removed, err)
 	}
-	if agents, _ := ListAgents(dir); len(agents) != 2 {
+	if agents, _ := List(dir, KindAgent); len(agents) != 2 {
 		t.Errorf("Clear(skills) mexeu nos agentes: %+v", agents)
 	}
 
@@ -285,15 +285,15 @@ func TestImportCopiesConfigWithoutNodeModules(t *testing.T) {
 		t.Errorf("package.json não copiado: %v", err)
 	}
 
-	agents, _ := ListAgents(dir)
+	agents, _ := List(dir, KindAgent)
 	if len(agents) != 1 || agents[0].Name != "commit" {
 		t.Errorf("agentes importados = %+v", agents)
 	}
-	skills, _ := ListSkills(dir)
+	skills, _ := List(dir, KindSkill)
 	if len(skills) != 1 || skills[0].Name != "graphify" {
 		t.Errorf("skills importadas = %+v", skills)
 	}
-	plugins, _ := ListPlugins(dir)
+	plugins, _ := List(dir, KindPlugin)
 	if len(plugins) != 1 || plugins[0].Name != "rtk" {
 		t.Errorf("plugins importados = %+v", plugins)
 	}

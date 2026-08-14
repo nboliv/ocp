@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/nboliv/ocp/internal/vcs"
 )
 
 // LeakSources são os diretórios de configuração que o OpenCode procura
@@ -19,9 +21,6 @@ import (
 // Verificado no opencode 1.18.10: a subida para no diretório que contém `.git`
 // — e só nele; um `.opencode/` solto não interrompe a busca.
 var LeakSources = []string{".claude", ".agents", ".opencode"}
-
-// repoMarker é o que faz o OpenCode parar de subir.
-const repoMarker = ".git"
 
 // ProjectLeak descreve um diretório de trabalho a partir do qual o OpenCode
 // alcança o home real ao procurar configuração de projeto.
@@ -46,10 +45,10 @@ func CheckCwd(cwd, realHome string) *ProjectLeak {
 		return nil
 	}
 
-	// A busca do OpenCode sobe de cwd até encontrar um repositório. Se ela
-	// parar antes do home, o perfil continua isolado.
+	// A busca do OpenCode sobe de cwd até encontrar um repositório — o que faz
+	// ela parar. Se isso acontecer antes do home, o perfil continua isolado.
 	for dir := cwd; dir != realHome; {
-		if isRepoRoot(dir) {
+		if vcs.IsRepoRoot(dir) {
 			return nil
 		}
 		parent := filepath.Dir(dir)
@@ -97,13 +96,6 @@ func (l *ProjectLeak) list() string {
 		return names[0]
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " e " + names[len(names)-1]
-}
-
-// isRepoRoot informa se dir contém um `.git`. Ele pode ser um diretório
-// (repositório comum) ou um arquivo (worktree ou submódulo).
-func isRepoRoot(dir string) bool {
-	_, err := os.Lstat(filepath.Join(dir, repoMarker))
-	return err == nil
 }
 
 // inside informa se child é parent ou está dentro dele.

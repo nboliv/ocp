@@ -7,6 +7,7 @@ import (
 
 	"github.com/nboliv/ocp/internal/profile"
 	"github.com/nboliv/ocp/internal/sandbox"
+	"github.com/nboliv/ocp/internal/xdg"
 )
 
 // EnvSharedHome desliga o isolamento e volta ao comportamento antigo, em que o
@@ -57,14 +58,14 @@ func (o LaunchOptions) StrictFor(store *profile.Store, name string) bool {
 func LaunchEnv(store *profile.Store, name, profileDir string, opts LaunchOptions) ([]string, error) {
 	// OPENCODE_PROFILE não muda nada no OpenCode: serve para o próprio perfil se
 	// identificar em plugins, statusline e no prompt do shell.
-	base := WithEnv(os.Environ(), profile.EnvProfile, name)
+	base := xdg.Set(os.Environ(), profile.EnvProfile, name)
 
 	// O modo estrito é ortogonal ao HOME sombra: um fecha o que o OpenCode
 	// procura a partir do $HOME, o outro o que ele procura subindo do cwd. Por
 	// isso vale nos dois modos.
 	if opts.StrictFor(store, name) {
-		for _, kv := range profile.StrictEnv {
-			base = WithEnv(base, kv[0], kv[1])
+		for _, v := range profile.StrictEnv {
+			base = xdg.Set(base, v.Key, v.Value)
 		}
 	}
 
@@ -72,16 +73,16 @@ func LaunchEnv(store *profile.Store, name, profileDir string, opts LaunchOptions
 	// porque quem marcou o perfil quer a conta separada de qualquer jeito.
 	dataHome := ""
 	if store.DataIsolated(name) {
-		dataHome = store.DataPath(name)
-		if err := os.MkdirAll(dataHome, 0o700); err != nil {
-			return nil, fmt.Errorf("não foi possível criar o diretório de dados do perfil: %w", err)
+		var err error
+		if dataHome, err = store.EnsureDataDir(name); err != nil {
+			return nil, err
 		}
 	}
 
 	if opts.Shared {
-		base = WithEnv(base, profile.EnvConfigDir, profileDir)
+		base = xdg.Set(base, profile.EnvConfigDir, profileDir)
 		if dataHome != "" {
-			base = WithEnv(base, "XDG_DATA_HOME", dataHome)
+			base = xdg.Set(base, xdg.DataHome, dataHome)
 		}
 		return base, nil
 	}

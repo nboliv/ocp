@@ -136,6 +136,7 @@ Na maioria das distribuições Linux o pacote já está instalado.
 | `ocp clone <origem> <novo>` | Copia um perfil inteiro, renomeando o agente principal |
 | `ocp rm <perfil>...` | Apaga perfis inteiros (`-f` pula a confirmação) |
 | `ocp clear <perfil>` | Esvazia as configurações do perfil, mantendo o perfil |
+| `ocp exec <perfil> -- <cmd>` | Roda um comando com o HOME sombra do perfil ([para quê](#skills-instaladas-com-npx-skills)) |
 | `ocp agents <perfil>` | Lista os agentes do perfil com sua `description:` |
 | `ocp skills <perfil>` | Lista as skills do perfil com sua `description:` |
 | `ocp commands <perfil>` | Lista os comandos do perfil com sua `description:` |
@@ -292,6 +293,7 @@ normalmente — mas troca exatamente as três raízes de onde vem o vazamento:
 ├── .gitconfig -> ~/.gitconfig          # espelhado
 ├── .ssh       -> ~/.ssh                # espelhado
 ├── .local     -> ~/.local              # espelhado
+├── .agents    -> <o perfil>/.agents    # TROCADO
 └── .config/
     ├── gh     -> ~/.config/gh          # espelhado
     └── opencode -> <o perfil>          # TROCADO
@@ -326,6 +328,83 @@ ocp new teste-plugin-x
 # edite o opencode.json do perfil para instalar só o plugin X
 ocp teste-plugin-x
 ```
+
+### Skills instaladas com `npx skills`
+
+O [CLI de skills da Vercel](https://github.com/vercel-labs/skills) instala com
+`-g` em `~/.agents/skills/`, e o OpenCode lê essa raiz como
+`~/.agents/**/SKILL.md` — mesmo que você não tenha marcado o opencode como
+agente-alvo na instalação. É a convenção compartilhada entre agentes.
+
+Por isso `.agents` é isolado como as outras três raízes, mas com uma diferença:
+em vez de sumir, ele **aponta para dentro do perfil**. Como o instalador resolve
+o diretório global a partir do `$HOME` (verificado: com `HOME` trocado ele
+responde *"No global skills found"*), rodá-lo sob o HOME sombra instala no
+perfil:
+
+```console
+$ ocp exec backend -- npx skills add mattpocock/skills -g -a opencode -s code-review -y
+ocp: npx skills add mattpocock/skills -g ... (HOME do perfil "backend")
+  ✓ code-review (copied)
+    → ~/.agents/skills/code-review          # = <perfil>/.agents/skills/
+
+$ ocp backend debug skill | grep location
+"location": ".../.homes/backend/.agents/skills/code-review/SKILL.md"
+
+$ ocp outro-perfil debug skill | grep -c location
+0                                            # nenhum outro perfil enxerga
+```
+
+O diretório de verdade fica em `<perfil>/.agents/`, não no HOME sombra — então
+`ocp clone` leva as skills junto, `ocp rm` as apaga com o perfil, e o HOME
+sombra continua sendo só symlinks descartáveis.
+
+Duas coisas que o `ocp exec` **não** faz:
+
+- **Não isola só skills.** O HOME sombra vale para o comando inteiro:
+  `ocp exec X -- claude` rodaria o Claude Code com um `~/.claude` vazio. E se
+  você pedir ao `skills` para instalar em agentes como Cursor ou Copilot
+  (`-a cursor`), ele escreve em `~/.cursor/skills` de verdade — essas pastas são
+  espelhadas, porque não têm nada a ver com o OpenCode.
+- **Não entra no `ocp skills`.** O `ocp skills <perfil>` lista `skill/` e
+  `skills/` do perfil; o que vem do `npx skills` fica em `.agents/skills/` e é
+  gerenciado pelo próprio CLI (`ocp exec <perfil> -- npx skills list -g`).
+  `ocp clear` também não mexe nele.
+
+### A brecha: o diretório de trabalho
+
+O HOME sombra fecha tudo que o OpenCode procura a partir do `$HOME`. Mas há um
+segundo caminho de descoberta, **ancorado no diretório de trabalho**: subindo do
+`cwd`, o OpenCode lê `.claude/skills/**/SKILL.md` e `.agents/**/SKILL.md` de cada
+diretório no caminho, mais o `.opencode/` da raiz do projeto. Como esses
+diretórios são achados por caminho relativo, trocar o `$HOME` não os esconde.
+
+Na prática isso só morde em um caso: **abrir o opencode de dentro do seu home**.
+Aí o home vira "o projeto", e `~/.claude/skills` e `~/.opencode` entram como
+skills de projeto. Medido no opencode 1.18.10:
+
+| Onde você abre o `ocp` | Skills carregadas |
+| --- | --- |
+| Um repositório git | só a built-in — isolamento total |
+| Qualquer lugar fora do home | só a built-in |
+| `~` ou uma pasta dentro do home sem repo git acima | as suas skills globais vazam |
+
+A subida para no diretório que contém `.git` — e só nele; um `.opencode/` solto
+não interrompe. Ou seja: **trabalhando dentro de um projeto versionado, não há
+vazamento**. Quando o `ocp` detecta o caso ruim, ele avisa antes de abrir:
+
+```console
+$ cd ~ && ocp backend
+ocp: aviso: o diretório atual é o seu home.
+ocp: o opencode vai tratar /Users/você como raiz do projeto e carregar ~/.claude,
+ocp: ~/.agents e ~/.opencode de lá, furando o isolamento do perfil. Abra o ocp
+ocp: de dentro do projeto.
+```
+
+Para silenciar: `export OCP_NO_CWD_WARNING=1`. Não existe correção do lado do
+`ocp` — quem varre o `cwd` é o OpenCode, e ele precisa varrer para que config de
+projeto funcione. `OPENCODE_DISABLE_PROJECT_CONFIG=1` tira só o `.opencode/`, não
+o `.claude/skills`.
 
 ### Voltando ao modo antigo
 
@@ -399,6 +478,7 @@ deploy
 | `OCP_PROFILES_DIR` | `~/.config/opencode-profiles` | Onde ficam os perfis (aceita `~`) |
 | `OCP_OPENCODE_BIN` | `opencode` | Binário a executar (útil para testar ou usar um build alternativo) |
 | `OCP_SHARED_HOME` | — | Se definida, desliga o isolamento (igual a `--shared`) |
+| `OCP_NO_CWD_WARNING` | — | Se definida, silencia o aviso de [diretório de trabalho](#a-brecha-o-diretório-de-trabalho) |
 | `HOME`, `XDG_CONFIG_HOME` | — | Redefinidas **pelo** `ocp` no modo isolado |
 | `OPENCODE_CONFIG_DIR` | — | Definida **pelo** `ocp` apenas no modo `--shared` |
 

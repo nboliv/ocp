@@ -18,6 +18,8 @@ func fakeHome(t *testing.T) string {
 	mustWrite(t, filepath.Join(home, ".config", "opencode", "agent", "global.md"), "---\nname: global\n---\n")
 	mustWrite(t, filepath.Join(home, ".opencode", "agent", "home.md"), "---\nname: home\n---\n")
 	mustWrite(t, filepath.Join(home, ".claude", "skills", "x", "SKILL.md"), "---\nname: x\n---\n")
+	// Onde o "npx skills add -g" instala.
+	mustWrite(t, filepath.Join(home, ".agents", "skills", "grill-me", "SKILL.md"), "---\nname: grill-me\n---\n")
 	return home
 }
 
@@ -41,10 +43,12 @@ func TestBuildIsolatesOpencodeRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// As três raízes de configuração global não podem existir no sombra.
+	// As raízes de configuração global não podem existir no sombra. Duas delas
+	// são remontadas apontando para o perfil e têm teste próprio.
+	remontadas := map[string]bool{".config": true, AgentsDir: true}
 	for _, name := range Isolated {
-		if name == ".config" {
-			continue // .config é recriado, mas sem o opencode global
+		if remontadas[name] {
+			continue
 		}
 		if _, err := os.Lstat(filepath.Join(h.Dir, name)); !os.IsNotExist(err) {
 			t.Errorf("%s deveria estar ausente do HOME sombra", name)
@@ -61,6 +65,62 @@ func TestBuildIsolatesOpencodeRoots(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(h.ConfigDir, "opencode", "agent", "global.md")); !os.IsNotExist(err) {
 		t.Error("o agente global vazou para dentro do perfil")
+	}
+}
+
+// ~/.agents é onde o "npx skills -g" instala e o OpenCode lê como
+// ~/.agents/**/SKILL.md. Dentro do sandbox ele tem que ser o do perfil.
+func TestBuildApontaAgentsParaOPerfil(t *testing.T) {
+	home := fakeHome(t)
+	prof := filepath.Join(t.TempDir(), "backend")
+	mustWrite(t, filepath.Join(prof, "opencode.json"), "{}")
+
+	h, err := Build(filepath.Join(t.TempDir(), "sombra"), home, prof)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := filepath.Join(prof, AgentsDir)
+	target, err := os.Readlink(filepath.Join(h.Dir, AgentsDir))
+	if err != nil {
+		t.Fatalf("link .agents: %v", err)
+	}
+	if target != want {
+		t.Errorf(".agents -> %q, quer %q", target, want)
+	}
+	if h.AgentsDir != want {
+		t.Errorf("Home.AgentsDir = %q, quer %q", h.AgentsDir, want)
+	}
+	// O destino existe: um link quebrado faria o instalador falhar.
+	if info, err := os.Stat(want); err != nil || !info.IsDir() {
+		t.Errorf("%s não é um diretório: %v", want, err)
+	}
+	// E as skills globais não estão visíveis por ele.
+	leak := filepath.Join(h.Dir, AgentsDir, "skills", "grill-me", "SKILL.md")
+	if _, err := os.Stat(leak); !os.IsNotExist(err) {
+		t.Error("as skills de ~/.agents vazaram para o perfil")
+	}
+}
+
+// Remontar não pode acumular lixo nem quebrar os links já corretos.
+func TestBuildRemontagemEIdempotente(t *testing.T) {
+	home := fakeHome(t)
+	prof := filepath.Join(t.TempDir(), "backend")
+	mustWrite(t, filepath.Join(prof, "opencode.json"), "{}")
+	dir := filepath.Join(t.TempDir(), "sombra")
+
+	first, err := Build(dir, home, prof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Uma skill instalada pelo perfil sobrevive à remontagem.
+	mustWrite(t, filepath.Join(first.AgentsDir, "skills", "tdd", "SKILL.md"), "---\nname: tdd\n---\n")
+
+	if _, err := Build(dir, home, prof); err != nil {
+		t.Fatalf("segunda montagem: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, AgentsDir, "skills", "tdd", "SKILL.md")); err != nil {
+		t.Errorf("a skill do perfil sumiu na remontagem: %v", err)
 	}
 }
 

@@ -57,6 +57,7 @@ func newRootCmd(env *cmdutil.Env) *cobra.Command {
 		newClearCmd(env),
 		newCurrentCmd(env),
 		newPathCmd(env),
+		newExecCmd(env),
 	)
 	for _, k := range profile.AllKinds {
 		cmd.AddCommand(newKindCmd(env, k))
@@ -126,6 +127,7 @@ func runRoot(cmd *cobra.Command, env *cmdutil.Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	cmdutil.WarnCwdLeak(cmd.ErrOrStderr(), shared)
 	return env.Launcher.Launch(bin, rest, envVars)
 }
 

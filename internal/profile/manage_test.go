@@ -298,11 +298,21 @@ func TestImportCopiesConfigWithoutNodeModules(t *testing.T) {
 		t.Errorf("plugins importados = %+v", plugins)
 	}
 
-	// Os diretórios padrão passam a existir para uso posterior.
-	for _, sub := range []string{AgentDir, SkillsDir, CommandDir, PluginDir} {
-		if info, err := os.Stat(filepath.Join(dir, sub)); err != nil || !info.IsDir() {
-			t.Errorf("diretório %s ausente após import", sub)
+	// Cada tipo tem um diretório onde escrever depois — mas só um. A origem
+	// veio na forma plural, então a singular não é criada ao lado.
+	for _, k := range AllKinds {
+		if !hasKindDir(dir, k) {
+			t.Errorf("nenhum diretório para %s após import", k)
 		}
+	}
+	for _, sub := range []string{AgentDir, PluginDir} {
+		if _, err := os.Stat(filepath.Join(dir, sub)); !os.IsNotExist(err) {
+			t.Errorf("%s foi criado ao lado da forma plural importada", sub)
+		}
+	}
+	// commands/ não veio na origem, então o padrão é criado.
+	if info, err := os.Stat(filepath.Join(dir, CommandDir)); err != nil || !info.IsDir() {
+		t.Errorf("diretório %s ausente após import", CommandDir)
 	}
 }
 

@@ -1,6 +1,8 @@
 package cmdutil
 
 import (
+	"fmt"
+	"io"
 	"os"
 
 	"github.com/nboliv/ocp/internal/profile"
@@ -10,6 +12,10 @@ import (
 // EnvSharedHome desliga o isolamento e volta ao comportamento antigo, em que o
 // perfil apenas se soma à configuração global.
 const EnvSharedHome = "OCP_SHARED_HOME"
+
+// EnvNoCwdWarning silencia o aviso de diretório de trabalho, para quem sabe do
+// vazamento e trabalha dentro do home mesmo assim.
+const EnvNoCwdWarning = "OCP_NO_CWD_WARNING"
 
 // LaunchEnv monta o ambiente com que o opencode será executado.
 //
@@ -35,4 +41,28 @@ func LaunchEnv(store *profile.Store, name, profileDir string, shared bool) ([]st
 	// já *é* ~/.config/opencode, e defini-la de novo faria o OpenCode carregar o
 	// mesmo diretório duas vezes.
 	return home.Env(base, realHome), nil
+}
+
+// WarnCwdLeak avisa em w quando o diretório de trabalho faz o OpenCode varrer o
+// home real como se fosse o projeto — a única brecha que o HOME sombra não
+// fecha, porque essa busca é ancorada no cwd e não no $HOME.
+//
+// Falhas de ambiente são ignoradas de propósito: o aviso é um extra e nunca
+// deve impedir o launch.
+func WarnCwdLeak(w io.Writer, shared bool) {
+	if shared || os.Getenv(EnvNoCwdWarning) != "" {
+		// No modo compartilhado não há isolamento para furar.
+		return
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return
+	}
+	realHome, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	if leak := sandbox.CheckCwd(cwd, realHome); leak != nil {
+		fmt.Fprint(w, leak.Warning())
+	}
 }

@@ -13,6 +13,7 @@
 // troca os diretórios que o OpenCode lê:
 //
 //	<sombra>/.config/opencode -> <perfil>
+//	<sombra>/.agents          -> <perfil>/.agents
 //	<sombra>/.opencode           (ausente)
 //	<sombra>/.claude             (ausente)
 //
@@ -32,7 +33,16 @@ import (
 
 // Isolated são as entradas do home real que o sandbox não espelha, porque é
 // exatamente delas que vem o vazamento de configuração global.
-var Isolated = []string{".config", ".opencode", ".claude"}
+//
+// .agents é a convenção compartilhada entre agentes (é onde o "npx skills"
+// instala com -g) e o OpenCode a lê como ~/.agents/**/SKILL.md, independente de
+// ele ter sido marcado como alvo na instalação.
+var Isolated = []string{".config", ".opencode", ".claude", ".agents"}
+
+// AgentsDir é o nome da raiz de skills compartilhada entre agentes. Dentro do
+// sandbox ela aponta para <perfil>/.agents, de modo que instalar uma skill com
+// o HOME sombra escreve no perfil, e não no home real.
+const AgentsDir = ".agents"
 
 // Home é um HOME sintético montado para um perfil.
 type Home struct {
@@ -42,6 +52,8 @@ type Home struct {
 	ConfigDir string
 	// Profile é o perfil ao qual <Dir>/.config/opencode aponta.
 	Profile string
+	// AgentsDir é <Profile>/.agents, para onde <Dir>/.agents aponta.
+	AgentsDir string
 }
 
 // Build (re)monta o HOME sombra em dir, espelhando realHome e apontando
@@ -65,8 +77,11 @@ func Build(dir, realHome, profileDir string) (*Home, error) {
 		isolated[name] = true
 	}
 
-	// Nível 1: espelha $HOME, menos as entradas isoladas.
-	if err := mirror(realHome, dir, isolated, map[string]bool{".config": true}); err != nil {
+	// Nível 1: espelha $HOME, menos as entradas isoladas. .config e .agents
+	// entram em keep porque são montados logo abaixo — sem isso a poda os
+	// removeria a cada execução, só para recriá-los.
+	keep := map[string]bool{".config": true, AgentsDir: true}
+	if err := mirror(realHome, dir, isolated, keep); err != nil {
 		return nil, err
 	}
 
@@ -86,7 +101,18 @@ func Build(dir, realHome, profileDir string) (*Home, error) {
 		return nil, err
 	}
 
-	return &Home{Dir: dir, ConfigDir: configDir, Profile: profileDir}, nil
+	// ~/.agents do perfil. O diretório de verdade fica dentro do perfil — e não
+	// no HOME sombra — para que clone/import o levem junto e para que apagar o
+	// sombra continue não destruindo nada.
+	agents := filepath.Join(profileDir, AgentsDir)
+	if err := os.MkdirAll(agents, 0o755); err != nil {
+		return nil, fmt.Errorf("não foi possível criar %s: %w", agents, err)
+	}
+	if err := replaceSymlink(filepath.Join(dir, AgentsDir), agents); err != nil {
+		return nil, err
+	}
+
+	return &Home{Dir: dir, ConfigDir: configDir, Profile: profileDir, AgentsDir: agents}, nil
 }
 
 // mirror garante que dst contenha um symlink para cada entrada de src que não

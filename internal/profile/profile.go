@@ -227,10 +227,8 @@ func (s *Store) Create(name string) (string, error) {
 		return "", err
 	}
 
-	for _, sub := range []string{AgentDir, SkillsDir, CommandDir, PluginDir} {
-		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
-			return "", fmt.Errorf("não foi possível criar %s: %w", filepath.Join(dir, sub), err)
-		}
+	if err := ensureKindDirs(dir); err != nil {
+		return "", err
 	}
 
 	quoted, err := json.Marshal(name)
@@ -448,13 +446,40 @@ func (s *Store) Import(name, srcDir string) (string, []string, error) {
 
 	// Um perfil importado precisa dos diretórios padrão para que "ocp skills",
 	// "ocp plugins" etc. tenham onde escrever depois.
-	for _, sub := range []string{AgentDir, SkillsDir, CommandDir, PluginDir} {
-		if err := os.MkdirAll(filepath.Join(dstDir, sub), 0o755); err != nil {
-			os.RemoveAll(dstDir)
-			return "", nil, err
-		}
+	if err := ensureKindDirs(dstDir); err != nil {
+		os.RemoveAll(dstDir)
+		return "", nil, err
 	}
 	return dstDir, skipped, nil
+}
+
+// ensureKindDirs cria o diretório padrão de cada tipo, mas só quando nenhuma
+// das variantes que o OpenCode lê já existe.
+//
+// O detalhe importa no import: a configuração global costuma usar a forma
+// plural (agents/, commands/, plugins/), e criar a singular ao lado deixaria
+// dois diretórios por tipo — um deles sempre vazio — no perfil recém-criado.
+func ensureKindDirs(dir string) error {
+	for _, k := range AllKinds {
+		if hasKindDir(dir, k) {
+			continue
+		}
+		sub := filepath.Join(dir, k.PrimaryDir())
+		if err := os.MkdirAll(sub, 0o755); err != nil {
+			return fmt.Errorf("não foi possível criar %s: %w", sub, err)
+		}
+	}
+	return nil
+}
+
+// hasKindDir informa se alguma das variantes lidas pelo OpenCode já existe.
+func hasKindDir(dir string, k Kind) bool {
+	for _, name := range k.Dirs() {
+		if info, err := os.Stat(filepath.Join(dir, name)); err == nil && info.IsDir() {
+			return true
+		}
+	}
+	return false
 }
 
 // sameOrInside informa se a e b são o mesmo caminho ou se um contém o outro.

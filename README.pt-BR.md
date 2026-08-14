@@ -83,7 +83,7 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc   # ou ~/.bashrc
 ```
 
 > **macOS 26+**: o linker do Go 1.22 não emite `LC_UUID` e o `dyld` recusa o
-> binário resultante. Por isso o `go.mod` fixa `toolchain go1.25.7` — o Go baixa
+> binário resultante. Por isso o `go.mod` fixa `toolchain go1.25.13` — o Go baixa
 > essa versão automaticamente na primeira compilação.
 
 ## Autocomplete

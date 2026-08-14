@@ -2,7 +2,7 @@ module github.com/nboliv/ocp
 
 go 1.22
 
-toolchain go1.25.7
+toolchain go1.25.13
 
 require (
 	github.com/spf13/cobra v1.10.2

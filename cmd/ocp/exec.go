@@ -69,8 +69,10 @@ func runExec(cmd *cobra.Command, env *cmdutil.Env, args []string) error {
 	}
 
 	// Sempre isolado: rodar o exec sem sandbox seria o mesmo que rodar o
-	// comando direto no shell, e escreveria no home real.
-	envVars, err := cmdutil.LaunchEnv(env.Store, name, dir, false)
+	// comando direto no shell, e escreveria no home real. O modo estrito do
+	// perfil, quando marcado, vem junto — para que "ocp exec X -- opencode"
+	// enxergue o mesmo que "ocp X".
+	envVars, err := cmdutil.LaunchEnv(env.Store, name, dir, cmdutil.LaunchOptions{})
 	if err != nil {
 		return err
 	}

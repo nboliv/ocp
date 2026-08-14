@@ -56,6 +56,21 @@ func newHarness(t *testing.T) *harness {
 	// Evita depender do opencode estar instalado.
 	t.Setenv(cmdutil.EnvBin, "/bin/echo")
 
+	// As variáveis que o próprio ocp lê não podem vazar do shell de quem roda
+	// os testes: com OCP_PROFILE definida, por exemplo, o menu interativo nunca
+	// apareceria. TMUX entra na lista porque o rename da janela chamaria o tmux
+	// de verdade durante o teste.
+	for _, key := range []string{
+		profile.EnvSelect,
+		cmdutil.EnvSharedHome,
+		cmdutil.EnvStrict,
+		cmdutil.EnvNoRename,
+		cmdutil.EnvNoCwdWarning,
+		"TMUX",
+	} {
+		t.Setenv(key, "")
+	}
+
 	return &harness{
 		t:        t,
 		store:    profile.NewStore(root),

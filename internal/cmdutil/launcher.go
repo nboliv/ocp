@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+
+	"github.com/nboliv/ocp/internal/profile"
 )
 
 // EnvBin permite apontar para outro binário do opencode (útil em testes).
@@ -65,6 +67,24 @@ func LookBin() (string, error) {
 	path, err := exec.LookPath(bin)
 	if err != nil {
 		return "", fmt.Errorf("binário %q não encontrado no PATH: %w", bin, err)
+	}
+	return path, nil
+}
+
+// LookBinFor resolve o binário do opencode de um perfil, na ordem: o que o
+// perfil fixou (.ocp-bin), OCP_OPENCODE_BIN e o "opencode" do PATH.
+//
+// O binário por perfil é o que permite testar um build do opencode em um perfil
+// só, sem trocar o do resto da máquina.
+func LookBinFor(store *profile.Store, name string) (string, error) {
+	bin := store.Bin(name)
+	if bin == "" {
+		return LookBin()
+	}
+	path, err := exec.LookPath(bin)
+	if err != nil {
+		return "", fmt.Errorf("binário %q, fixado pelo perfil %q em %s, não encontrado: %w",
+			bin, name, profile.BinMarker, err)
 	}
 	return path, nil
 }

@@ -26,6 +26,8 @@ func newKindCmd(env *cmdutil.Env, k profile.Kind) *cobra.Command {
 	use := kindUse[k]
 	singular, plural := k.Label()
 
+	var asJSON bool
+
 	cmd := &cobra.Command{
 		Use:               use + " <perfil>",
 		Short:             "Lista " + los(plural) + " de um perfil",
@@ -40,6 +42,20 @@ func newKindCmd(env *cmdutil.Env, k profile.Kind) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
+			if asJSON {
+				// Slice não-nil: um perfil vazio serializa como [], não null.
+				rows := make([]entryJSON, 0, len(entries))
+				for _, e := range entries {
+					rows = append(rows, entryJSON{
+						Name:        e.Name,
+						Description: e.Description,
+						Path:        e.Path,
+					})
+				}
+				return writeJSON(cmd.OutOrStdout(), rows)
+			}
+
 			if len(entries) == 0 {
 				fmt.Fprintf(cmd.OutOrStdout(), "nenhum%s %s em %s\n", feminine(k), singular, dir)
 				return nil
@@ -52,6 +68,7 @@ func newKindCmd(env *cmdutil.Env, k profile.Kind) *cobra.Command {
 		},
 	}
 
+	addJSONFlag(cmd, &asJSON)
 	cmd.AddCommand(newKindRemoveCmd(env, k))
 	return cmd
 }

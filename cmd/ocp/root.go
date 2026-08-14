@@ -21,8 +21,14 @@ Cada perfil é um diretório com a configuração completa de um contexto de uso
 (opencode.json, agent/*.md, skills/<nome>/SKILL.md, plugin/*.js|ts). Ativar um
 perfil significa rodar o opencode com OPENCODE_CONFIG_DIR apontando para ele.
 
-Sem argumentos, o ocp mostra um menu para escolher o perfil.
-Com um nome de perfil, abre o opencode direto, repassando os demais argumentos.`
+Sem argumentos, o ocp usa o vínculo do projeto (.ocp), depois OCP_PROFILE, e só
+então mostra um menu para escolher o perfil.
+Com um nome de perfil, abre o opencode direto, repassando os demais argumentos.
+
+Flags do próprio ocp, antes do nome do perfil:
+  --shared      soma o perfil à configuração global, sem HOME sombra
+  --strict      ignora skills e config que o opencode acharia subindo do cwd
+  --no-rename   não renomeia a janela com o nome do perfil`
 
 // newRootCmd monta o comando raiz e todos os subcomandos.
 //
@@ -53,8 +59,10 @@ func newRootCmd(env *cmdutil.Env) *cobra.Command {
 		newNewCmd(env),
 		newImportCmd(env),
 		newCloneCmd(env),
+		newMoveCmd(env),
 		newRemoveCmd(env),
 		newClearCmd(env),
+		newBindCmd(env),
 		newCurrentCmd(env),
 		newPathCmd(env),
 		newShowCmd(env),
@@ -81,7 +89,8 @@ func runRoot(cmd *cobra.Command, env *cmdutil.Env, args []string) error {
 	// O root tem DisableFlagParsing (para repassar as flags do opencode
 	// intactas), então as poucas flags do próprio ocp são tratadas à mão, antes
 	// do nome do perfil.
-	shared := os.Getenv(cmdutil.EnvSharedHome) != ""
+	opts := cmdutil.OptionsFromEnv()
+	rename := true
 	for len(args) > 0 {
 		switch args[0] {
 		case "-h", "--help", "help":
@@ -90,7 +99,15 @@ func runRoot(cmd *cobra.Command, env *cmdutil.Env, args []string) error {
 			fmt.Fprintf(cmd.OutOrStdout(), "ocp %s\n", cmd.Root().Version)
 			return nil
 		case "--shared", "--shared-home":
-			shared = true
+			opts.Shared = true
+			args = args[1:]
+			continue
+		case "--strict":
+			opts.Strict = true
+			args = args[1:]
+			continue
+		case "--no-rename":
+			rename = false
 			args = args[1:]
 			continue
 		}
@@ -103,7 +120,7 @@ func runRoot(cmd *cobra.Command, env *cmdutil.Env, args []string) error {
 	var name string
 	var rest []string
 	if len(args) == 0 {
-		picked, err := pickProfile(env.Store, cmd.InOrStdin(), cmd.OutOrStdout())
+		picked, err := selectProfile(cmd, env)
 		if err != nil {
 			return err
 		}
@@ -121,16 +138,52 @@ func runRoot(cmd *cobra.Command, env *cmdutil.Env, args []string) error {
 		fmt.Fprintf(cmd.ErrOrStderr(), "ocp: aviso: não foi possível registrar o perfil atual: %v\n", err)
 	}
 
-	bin, err := cmdutil.LookBin()
+	bin, err := cmdutil.LookBinFor(env.Store, name)
 	if err != nil {
 		return err
 	}
-	envVars, err := cmdutil.LaunchEnv(env.Store, name, dir, shared)
+	envVars, err := cmdutil.LaunchEnv(env.Store, name, dir, opts)
 	if err != nil {
 		return err
 	}
-	cmdutil.WarnCwdLeak(cmd.ErrOrStderr(), shared)
+	cmdutil.WarnCwdLeak(cmd.ErrOrStderr(), opts.Shared, opts.StrictFor(env.Store, name))
+	cmdutil.RenameWindow(cmd.OutOrStdout(), name, rename)
 	return env.Launcher.Launch(bin, rest, envVars)
+}
+
+// selectProfile escolhe o perfil quando o comando não trouxe um nome.
+//
+// A ordem existe para que o lugar onde se trabalha valha mais que o relógio: um
+// projeto com vínculo abre sempre o mesmo perfil, independente de qual foi o
+// último usado em outra aba.
+//
+//  1. o .ocp do projeto (subindo do cwd até a raiz do repositório)
+//  2. a variável OCP_PROFILE
+//  3. o menu interativo, com o último perfil usado como padrão
+func selectProfile(cmd *cobra.Command, env *cmdutil.Env) (string, error) {
+	if cwd, err := os.Getwd(); err == nil {
+		binding, err := profile.FindBinding(cwd)
+		if err != nil {
+			return "", err
+		}
+		if binding != nil {
+			if !env.Store.Exists(binding.Name) {
+				return "", fmt.Errorf("%s aponta para o perfil %q, que não existe",
+					binding.Path, binding.Name)
+			}
+			fmt.Fprintf(cmd.ErrOrStderr(), "ocp: perfil %q (vínculo em %s)\n",
+				binding.Name, binding.Path)
+			return binding.Name, nil
+		}
+	}
+	if name := strings.TrimSpace(os.Getenv(profile.EnvSelect)); name != "" {
+		if !env.Store.Exists(name) {
+			return "", fmt.Errorf("%s aponta para o perfil %q, que não existe",
+				profile.EnvSelect, name)
+		}
+		return name, nil
+	}
+	return pickProfile(env.Store, cmd.InOrStdin(), cmd.OutOrStdout())
 }
 
 // pickProfile mostra um menu numerado e devolve o perfil escolhido.

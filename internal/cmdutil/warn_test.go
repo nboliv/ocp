@@ -41,7 +41,7 @@ func TestWarnCwdLeakAvisaDentroDoHome(t *testing.T) {
 	chdirHome(t)
 
 	var buf bytes.Buffer
-	WarnCwdLeak(&buf, false)
+	WarnCwdLeak(&buf, false, false)
 
 	got := buf.String()
 	if !strings.Contains(got, "~/.claude") || !strings.Contains(got, "isolamento") {
@@ -53,10 +53,21 @@ func TestWarnCwdLeakCalaNoModoCompartilhado(t *testing.T) {
 	chdirHome(t)
 
 	var buf bytes.Buffer
-	WarnCwdLeak(&buf, true)
+	WarnCwdLeak(&buf, true, false)
 
 	if buf.Len() != 0 {
 		t.Errorf("aviso = %q, quer silêncio: --shared não promete isolamento", buf.String())
+	}
+}
+
+func TestWarnCwdLeakCalaNoModoEstrito(t *testing.T) {
+	chdirHome(t)
+
+	var buf bytes.Buffer
+	WarnCwdLeak(&buf, false, true)
+
+	if buf.Len() != 0 {
+		t.Errorf("aviso = %q, quer silêncio: o modo estrito fecha essa brecha", buf.String())
 	}
 }
 
@@ -65,7 +76,7 @@ func TestWarnCwdLeakRespeitaOptOut(t *testing.T) {
 	t.Setenv(EnvNoCwdWarning, "1")
 
 	var buf bytes.Buffer
-	WarnCwdLeak(&buf, false)
+	WarnCwdLeak(&buf, false, false)
 
 	if buf.Len() != 0 {
 		t.Errorf("aviso = %q, quer silêncio com %s definida", buf.String(), EnvNoCwdWarning)
@@ -83,7 +94,7 @@ func TestWarnCwdLeakCalaDentroDeRepo(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	WarnCwdLeak(&buf, false)
+	WarnCwdLeak(&buf, false, false)
 
 	if buf.Len() != 0 {
 		t.Errorf("aviso = %q, quer silêncio: o repo interrompe a busca", buf.String())

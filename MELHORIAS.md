@@ -633,8 +633,29 @@ O que foi feito:
   consumidor de produção e, sendo `internal/`, não podem ter um externo; os
   testes migraram para `List`/`Entry` sem perder cobertura.
 
-**Etapa 2 — as duplicações que mais doem (~1 dia)**
+**Etapa 2 — as duplicações que mais doem (~1 dia) — ✅ concluída**
 P2 (marcadores), P5 (confirmação), P3 (resolução do perfil).
+
+O que foi feito:
+
+- `internal/profile/marker.go` — `hasMarker`/`readMarker`/`putMarker`/
+  `dropMarker`/`toggleMarker` sobre um `marker` declarado por opção. `Strict`,
+  `DataIsolated` e `Bin` viraram uma linha cada; `SetStrict`, `SetDataIsolated`
+  e `SetBin`, duas. As mensagens de erro continuam específicas de cada opção
+  (`on`/`off` no marcador), e o `after` do `.ocp-data` preserva a criação do
+  diretório logo depois de ligar.
+- `cmd/ocp/confirm.go` — `destructive` com `Targets`/`DryRun`/`Force`/`Header`
+  e `addDestructiveFlags`. `rm` e `clear` perderam ~45 linhas de protocolo
+  duplicado e ficaram só com o que lhes é próprio: montar os alvos e apagar.
+  `confirm` (a pergunta) virou `askYesNo`, para não colidir com o método.
+- `internal/profile/select.go` — `Select(cwd)` devolve `Selection{Name, Source,
+  Path}` com a precedência inteira. `root.selectProfile` e
+  `doctor.effectiveProfile` passaram a consumi-la; a diferença entre os dois
+  ficou explícita e deliberada: o launch trata `SourceCurrent` como "abre o
+  menu", o doctor a aceita como resposta. Sete testes novos fixam a ordem.
+
+As saídas de `rm`/`clear` (dry-run, confirmação, cancelamento) foram conferidas
+byte a byte contra as anteriores.
 
 **Etapa 3 — extensibilidade (~1–2 dias)**
 P1 (tabela de `Kind`), P4 (opções de criação), P9 (registro do doctor).

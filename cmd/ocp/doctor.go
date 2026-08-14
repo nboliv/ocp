@@ -256,22 +256,21 @@ func checkCwd(r *report, store *profile.Store) {
 	r.detail("para silenciar o aviso, defina %s", cmdutil.EnvNoCwdWarning)
 }
 
-// effectiveProfile devolve o perfil que um "ocp" sem argumentos abriria aqui,
-// na mesma ordem do launch — menos o menu interativo, que não tem resposta
-// fora de um terminal. Devolve "" quando só o menu decidiria.
+// effectiveProfile devolve o perfil que um "ocp" sem argumentos abriria aqui.
+//
+// É a mesma precedência do launch (profile.Select), com uma diferença: aqui o
+// último perfil usado conta como resposta, porque é o que o menu ofereceria e
+// o diagnóstico não tem quem responder. Devolve "" quando nem isso existe.
 func effectiveProfile(store *profile.Store) string {
-	if cwd, err := os.Getwd(); err == nil {
-		if b, err := profile.FindBinding(cwd); err == nil && b != nil {
-			return b.Name
-		}
+	cwd, err := os.Getwd()
+	if err != nil {
+		cwd = ""
 	}
-	if name := strings.TrimSpace(os.Getenv(profile.EnvSelect)); name != "" {
-		return name
+	sel, err := store.Select(cwd)
+	if err != nil {
+		return ""
 	}
-	if name, err := store.Current(); err == nil {
-		return name
-	}
-	return ""
+	return sel.Name
 }
 
 func checkOrphans(r *report, store *profile.Store) {

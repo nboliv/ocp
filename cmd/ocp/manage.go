@@ -1,10 +1,7 @@
 package main
 
 import (
-	"bufio"
-	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -116,30 +113,23 @@ func newRemoveCmd(env *cmdutil.Env) *cobra.Command {
 				}
 			}
 
-			out := cmd.OutOrStdout()
-			if dryRun {
-				fmt.Fprintln(out, "seria apagado:")
-				for _, t := range targets {
-					fmt.Fprintf(out, "  %s\n", t)
-				}
-				fmt.Fprintln(out, "nada foi apagado (--dry-run)")
-				return nil
+			op := destructive{
+				Targets: targets,
+				DryRun:  dryRun,
+				Force:   force,
+				Header: func(_ int, hypothetical bool) string {
+					if hypothetical {
+						return "seria apagado:"
+					}
+					return "o seguinte será apagado:"
+				},
 			}
-			if !force {
-				fmt.Fprintln(out, "o seguinte será apagado:")
-				for _, t := range targets {
-					fmt.Fprintf(out, "  %s\n", t)
-				}
-				ok, err := confirm(cmd.InOrStdin(), out, "apagar?")
-				if err != nil {
-					return err
-				}
-				if !ok {
-					fmt.Fprintln(out, "cancelado")
-					return nil
-				}
+			ok, err := op.confirm(cmd)
+			if err != nil || !ok {
+				return err
 			}
 
+			out := cmd.OutOrStdout()
 			for _, name := range args {
 				dir, err := env.Store.Delete(name)
 				if err != nil {
@@ -150,8 +140,7 @@ func newRemoveCmd(env *cmdutil.Env) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "não pedir confirmação")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "mostra o que seria apagado, sem apagar")
+	addDestructiveFlags(cmd, &force, &dryRun)
 	return cmd
 }
 
@@ -196,31 +185,26 @@ func newClearCmd(env *cmdutil.Env) *cobra.Command {
 				fmt.Fprintf(out, "nada a remover em %s\n", dir)
 				return nil
 			}
-			if dryRun {
-				fmt.Fprintf(out, "%d %s de %q %s apagad%s:\n", len(doomed),
-					pluralize(len(doomed), "item", "itens"), args[0],
-					pluralize(len(doomed), "seria", "seriam"), pluralize(len(doomed), "o", "os"))
-				for _, e := range doomed {
-					fmt.Fprintf(out, "  %s\n", e.Path)
-				}
-				fmt.Fprintln(out, "nada foi apagado (--dry-run)")
-				return nil
+			targets := make([]string, 0, len(doomed))
+			for _, e := range doomed {
+				targets = append(targets, e.Path)
 			}
-			if !force {
-				fmt.Fprintf(out, "%d %s de %q %s apagad%s:\n", len(doomed),
-					pluralize(len(doomed), "item", "itens"), args[0],
-					pluralize(len(doomed), "será", "serão"), pluralize(len(doomed), "o", "os"))
-				for _, e := range doomed {
-					fmt.Fprintf(out, "  %s\n", e.Path)
-				}
-				ok, err := confirm(cmd.InOrStdin(), out, "apagar?")
-				if err != nil {
-					return err
-				}
-				if !ok {
-					fmt.Fprintln(out, "cancelado")
-					return nil
-				}
+			op := destructive{
+				Targets: targets,
+				DryRun:  dryRun,
+				Force:   force,
+				Header: func(n int, hypothetical bool) string {
+					verb := pluralize(n, "será", "serão")
+					if hypothetical {
+						verb = pluralize(n, "seria", "seriam")
+					}
+					return fmt.Sprintf("%d %s de %q %s apagad%s:", n,
+						pluralize(n, "item", "itens"), args[0], verb, pluralize(n, "o", "os"))
+				},
+			}
+			ok, err := op.confirm(cmd)
+			if err != nil || !ok {
+				return err
 			}
 
 			removed, err := profile.Clear(dir, kinds...)
@@ -233,8 +217,7 @@ func newClearCmd(env *cmdutil.Env) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "não pedir confirmação")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "mostra o que seria apagado, sem apagar")
+	addDestructiveFlags(cmd, &force, &dryRun)
 	cmd.Flags().StringSliceVar(&selected, "only", nil,
 		"limita aos tipos indicados: agents, skills, commands, plugins")
 	return cmd
@@ -258,19 +241,4 @@ func parseKinds(values []string) ([]profile.Kind, error) {
 		}
 	}
 	return kinds, nil
-}
-
-// confirm faz uma pergunta sim/não. Qualquer coisa diferente de "s"/"y"/"sim"
-// conta como não.
-func confirm(in io.Reader, out io.Writer, question string) (bool, error) {
-	fmt.Fprintf(out, "%s [s/N]: ", question)
-	line, err := bufio.NewReader(in).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return false, err
-	}
-	switch strings.ToLower(strings.TrimSpace(line)) {
-	case "s", "sim", "y", "yes":
-		return true, nil
-	}
-	return false, nil
 }

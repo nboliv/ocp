@@ -61,15 +61,20 @@ func (s *Store) DataPath(name string) string {
 	return filepath.Join(s.Root, dataDir, name)
 }
 
+// dataMark liga o isolamento de dados. Ele é o único marcador com um "depois":
+// o diretório precisa existir antes do launch, porque é o OpenCode que escreve
+// nele.
+var dataMark = marker{
+	file:    DataMarker,
+	on:      "ligar o isolamento de dados",
+	off:     "desligar o isolamento de dados",
+	explain: func(s *Store, name string) string { return fmt.Sprintf(markerTemplate, s.DataPath(name)) },
+	after:   func(s *Store, name string) error { _, err := s.EnsureDataDir(name); return err },
+}
+
 // DataIsolated informa se o perfil tem dados próprios em vez de compartilhá-los
 // com o home real.
-func (s *Store) DataIsolated(name string) bool {
-	if ValidateName(name) != nil {
-		return false
-	}
-	_, err := os.Stat(filepath.Join(s.Path(name), DataMarker))
-	return err == nil
-}
+func (s *Store) DataIsolated(name string) bool { return s.hasMarker(name, dataMark) }
 
 // SetDataIsolated liga ou desliga o isolamento de dados de um perfil.
 //
@@ -77,25 +82,7 @@ func (s *Store) DataIsolated(name string) bool {
 // prontos para quando o isolamento for religado. Quem quiser removê-los de
 // verdade usa "ocp rm".
 func (s *Store) SetDataIsolated(name string, on bool) error {
-	dir, err := s.Resolve(name)
-	if err != nil {
-		return err
-	}
-	marker := filepath.Join(dir, DataMarker)
-
-	if !on {
-		if err := os.Remove(marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("não foi possível desligar o isolamento de dados: %w", err)
-		}
-		return nil
-	}
-
-	data := fmt.Sprintf(markerTemplate, s.DataPath(name))
-	if err := os.WriteFile(marker, []byte(data), filePerm); err != nil {
-		return fmt.Errorf("não foi possível ligar o isolamento de dados: %w", err)
-	}
-	_, err = s.EnsureDataDir(name)
-	return err
+	return s.toggleMarker(name, dataMark, on)
 }
 
 // DefaultDataHome devolve a raiz de dados que o OpenCode usa por padrão,

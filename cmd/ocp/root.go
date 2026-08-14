@@ -153,35 +153,32 @@ func runRoot(cmd *cobra.Command, env *cmdutil.Env, args []string) error {
 
 // selectProfile escolhe o perfil quando o comando não trouxe um nome.
 //
-// A ordem existe para que o lugar onde se trabalha valha mais que o relógio: um
-// projeto com vínculo abre sempre o mesmo perfil, independente de qual foi o
-// último usado em outra aba.
-//
-//  1. o .ocp do projeto (subindo do cwd até a raiz do repositório)
-//  2. a variável OCP_PROFILE
-//  3. o menu interativo, com o último perfil usado como padrão
+// A precedência (vínculo do projeto, OCP_PROFILE, último usado) vive em
+// profile.Select, porque o doctor faz a mesma pergunta para diagnosticar o que
+// aconteceria aqui. O que é do launch fica aqui: apontar para um perfil que não
+// existe é erro, e o último usado só vale como padrão do menu — quem abriu
+// outra aba ontem não decide o que se abre hoje sem passar pelos olhos.
 func selectProfile(cmd *cobra.Command, env *cmdutil.Env) (string, error) {
-	if cwd, err := os.Getwd(); err == nil {
-		binding, err := profile.FindBinding(cwd)
-		if err != nil {
-			return "", err
-		}
-		if binding != nil {
-			if !env.Store.Exists(binding.Name) {
-				return "", fmt.Errorf("%s aponta para o perfil %q, que não existe",
-					binding.Path, binding.Name)
-			}
-			fmt.Fprintf(cmd.ErrOrStderr(), "ocp: perfil %q (vínculo em %s)\n",
-				binding.Name, binding.Path)
-			return binding.Name, nil
-		}
+	cwd, err := os.Getwd()
+	if err != nil {
+		cwd = ""
 	}
-	if name := strings.TrimSpace(os.Getenv(profile.EnvSelect)); name != "" {
-		if !env.Store.Exists(name) {
+	sel, err := env.Store.Select(cwd)
+	if err != nil {
+		return "", err
+	}
+
+	switch sel.Source {
+	case profile.SourceBinding, profile.SourceEnv:
+		if !env.Store.Exists(sel.Name) {
 			return "", fmt.Errorf("%s aponta para o perfil %q, que não existe",
-				profile.EnvSelect, name)
+				sel.Origin(), sel.Name)
 		}
-		return name, nil
+		if sel.Source == profile.SourceBinding {
+			fmt.Fprintf(cmd.ErrOrStderr(), "ocp: perfil %q (vínculo em %s)\n",
+				sel.Name, sel.Path)
+		}
+		return sel.Name, nil
 	}
 	return pickProfile(env.Store, cmd.InOrStdin(), cmd.OutOrStdout())
 }

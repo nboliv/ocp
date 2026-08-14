@@ -1,15 +1,8 @@
 package profile
 
-// Opções por perfil.
-//
-// Assim como o isolamento de dados (ver data.go), elas são ligadas por um
-// arquivo marcador dentro do próprio perfil. O nome começa com ponto porque o
-// perfil é lido pelo OpenCode como se fosse ~/.config/opencode: qualquer coisa
-// visível ali viraria configuração dele. As listagens do ocp também ignoram
-// entradas ocultas, então o marcador não polui "ocp skills" e afins.
-//
-// Guardar a opção dentro do perfil — e não em um índice na raiz — é o que faz
-// "ocp clone" e "ocp import" a herdarem de graça, e "ocp rm" a levar junto.
+// Opções por perfil: o modo estrito e o binário próprio. O mecanismo dos
+// arquivos marcadores está em marker.go; aqui ficam o que cada um significa e
+// o que ele custa.
 
 import (
 	"errors"
@@ -27,6 +20,23 @@ const (
 
 	// BinMarker guarda o caminho de um binário do opencode só desse perfil.
 	BinMarker = ".ocp-bin"
+)
+
+// strictMark liga o modo estrito; binMark guarda o binário do perfil. Um é um
+// estado, o outro um valor — daí um ter explicação e o outro não.
+var (
+	strictMark = marker{
+		file:    StrictMarker,
+		on:      "ligar o modo estrito",
+		off:     "desligar o modo estrito",
+		explain: func(*Store, string) string { return strictText() },
+	}
+
+	binMark = marker{
+		file: BinMarker,
+		on:   "fixar o binário do perfil",
+		off:  "remover o binário do perfil",
+	}
 )
 
 // strictText devolve o conteúdo do .ocp-strict. Ninguém o lê: existe para
@@ -52,32 +62,11 @@ Este arquivo é o que liga o modo. Apague-o para voltar ao padrão.
 }
 
 // Strict informa se o perfil roda em modo estrito.
-func (s *Store) Strict(name string) bool {
-	if ValidateName(name) != nil {
-		return false
-	}
-	_, err := os.Stat(filepath.Join(s.Path(name), StrictMarker))
-	return err == nil
-}
+func (s *Store) Strict(name string) bool { return s.hasMarker(name, strictMark) }
 
 // SetStrict liga ou desliga o modo estrito de um perfil.
 func (s *Store) SetStrict(name string, on bool) error {
-	dir, err := s.Resolve(name)
-	if err != nil {
-		return err
-	}
-	marker := filepath.Join(dir, StrictMarker)
-
-	if !on {
-		if err := os.Remove(marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("não foi possível desligar o modo estrito: %w", err)
-		}
-		return nil
-	}
-	if err := os.WriteFile(marker, []byte(strictText()), filePerm); err != nil {
-		return fmt.Errorf("não foi possível ligar o modo estrito: %w", err)
-	}
-	return nil
+	return s.toggleMarker(name, strictMark, on)
 }
 
 // StrictVar é uma variável que o modo estrito acrescenta ao launch. Note diz o
@@ -131,39 +120,12 @@ func ListAgentSkills(profileDir string) ([]string, error) {
 
 // Bin devolve o binário do opencode configurado só para este perfil, ou ""
 // quando o perfil não define nenhum.
-//
-// Um marcador ilegível não vira erro: cair no binário padrão é melhor do que
-// impedir o perfil de abrir por causa de um arquivo auxiliar.
-func (s *Store) Bin(name string) string {
-	if ValidateName(name) != nil {
-		return ""
-	}
-	data, err := os.ReadFile(filepath.Join(s.Path(name), BinMarker))
-	if err != nil {
-		return ""
-	}
-	// Só a primeira linha: assim dá para deixar um comentário embaixo.
-	line, _, _ := strings.Cut(string(data), "\n")
-	return strings.TrimSpace(line)
-}
+func (s *Store) Bin(name string) string { return s.readMarker(name, binMark) }
 
 // SetBin fixa (ou remove, com bin vazio) o binário do opencode de um perfil.
 func (s *Store) SetBin(name, bin string) error {
-	dir, err := s.Resolve(name)
-	if err != nil {
-		return err
+	if bin = strings.TrimSpace(bin); bin == "" {
+		return s.dropMarker(name, binMark)
 	}
-	marker := filepath.Join(dir, BinMarker)
-
-	bin = strings.TrimSpace(bin)
-	if bin == "" {
-		if err := os.Remove(marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("não foi possível remover o binário do perfil: %w", err)
-		}
-		return nil
-	}
-	if err := os.WriteFile(marker, []byte(bin+"\n"), filePerm); err != nil {
-		return fmt.Errorf("não foi possível fixar o binário do perfil: %w", err)
-	}
-	return nil
+	return s.putMarker(name, binMark, bin+"\n")
 }

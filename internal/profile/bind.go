@@ -16,6 +16,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/nboliv/ocp/internal/vcs"
 )
 
 // BindFile é o arquivo que amarra um diretório a um perfil.
@@ -56,7 +58,7 @@ func FindBinding(startDir string) (*Binding, error) {
 
 		// O repositório é o teto da busca: um .ocp acima dele pertence a outro
 		// contexto, não a este projeto.
-		if isRepoRoot(dir) {
+		if vcs.IsRepoRoot(dir) {
 			return nil, nil
 		}
 		parent := filepath.Dir(dir)
@@ -97,7 +99,7 @@ func WriteBinding(dir, name string) (string, error) {
 	}
 	path := filepath.Join(dir, BindFile)
 	content := fmt.Sprintf("%s\n\n# Perfil do ocp para este projeto. Criado por \"ocp bind\".\n", name)
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(content), filePerm); err != nil {
 		return "", fmt.Errorf("não foi possível gravar %s: %w", path, err)
 	}
 	return path, nil
@@ -114,11 +116,4 @@ func RemoveBinding(dir string) (string, error) {
 		return "", fmt.Errorf("não foi possível remover %s: %w", path, err)
 	}
 	return path, nil
-}
-
-// isRepoRoot informa se dir contém um .git — diretório em um repositório
-// comum, arquivo em worktrees e submódulos.
-func isRepoRoot(dir string) bool {
-	_, err := os.Lstat(filepath.Join(dir, ".git"))
-	return err == nil
 }

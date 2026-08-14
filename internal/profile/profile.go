@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/nboliv/ocp/internal/xdg"
 )
 
 const (
@@ -40,6 +42,16 @@ const (
 	currentFile = ".current"
 	// homesDir guarda os HOMEs sombra usados para isolar cada perfil.
 	homesDir = ".homes"
+)
+
+// Permissões dos arquivos e diretórios que o ocp cria.
+//
+// privatePerm vale para o que é do usuário e de mais ninguém: o HOME sombra e
+// os dados isolados, onde ficam as credenciais.
+const (
+	dirPerm     = 0o755
+	privatePerm = 0o700
+	filePerm    = 0o644
 )
 
 // NotFoundError é retornado quando um perfil não existe. Ele carrega a lista
@@ -81,15 +93,11 @@ type Store struct {
 
 // DefaultRoot devolve o diretório raiz dos perfis, respeitando
 // $OCP_PROFILES_DIR e caindo em ~/.config/opencode-profiles.
+//
+// O XDG_CONFIG_HOME não entra aqui de propósito: a raiz dos perfis é do ocp, e
+// quem quiser movê-la tem a variável própria.
 func DefaultRoot() (string, error) {
-	if v := strings.TrimSpace(os.Getenv(EnvProfilesDir)); v != "" {
-		return expandHome(v)
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("não foi possível determinar o diretório home: %w", err)
-	}
-	return filepath.Join(home, ".config", "opencode-profiles"), nil
+	return xdg.Base(EnvProfilesDir, ".config", "opencode-profiles")
 }
 
 // Open cria um Store apontando para o diretório raiz padrão.
@@ -103,20 +111,6 @@ func Open() (*Store, error) {
 
 // NewStore cria um Store para um diretório raiz específico (útil em testes).
 func NewStore(root string) *Store { return &Store{Root: root} }
-
-func expandHome(p string) (string, error) {
-	if p != "~" && !strings.HasPrefix(p, "~"+string(filepath.Separator)) {
-		return filepath.Clean(p), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("não foi possível expandir %q: %w", p, err)
-	}
-	if p == "~" {
-		return home, nil
-	}
-	return filepath.Join(home, p[2:]), nil
-}
 
 // ValidateName garante que o nome do perfil pode virar um diretório simples
 // dentro da raiz, sem escapar dela.
@@ -239,13 +233,13 @@ func (s *Store) Create(name string) (string, error) {
 		return "", err
 	}
 	config := fmt.Sprintf(configTemplate, quoted)
-	if err := os.WriteFile(filepath.Join(dir, ConfigFile), []byte(config), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ConfigFile), []byte(config), filePerm); err != nil {
 		return "", err
 	}
 
 	agent := fmt.Sprintf(agentTemplate, name, name, name)
 	agentPath := filepath.Join(dir, AgentDir, name+".md")
-	if err := os.WriteFile(agentPath, []byte(agent), 0o644); err != nil {
+	if err := os.WriteFile(agentPath, []byte(agent), filePerm); err != nil {
 		return "", err
 	}
 	return dir, nil
@@ -422,18 +416,11 @@ var importSkip = map[string]bool{
 // DefaultConfigDir devolve o diretório de configuração global do OpenCode,
 // respeitando XDG_CONFIG_HOME.
 func DefaultConfigDir() (string, error) {
-	if v := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); v != "" {
-		base, err := expandHome(v)
-		if err != nil {
-			return "", err
-		}
-		return filepath.Join(base, "opencode"), nil
-	}
-	home, err := os.UserHomeDir()
+	base, err := xdg.Base(xdg.ConfigHome, ".config")
 	if err != nil {
-		return "", fmt.Errorf("não foi possível determinar o diretório home: %w", err)
+		return "", err
 	}
-	return filepath.Join(home, ".config", "opencode"), nil
+	return filepath.Join(base, "opencode"), nil
 }
 
 // Import copia srcDir (por padrão a configuração global do OpenCode) para um
@@ -469,7 +456,7 @@ func (s *Store) Import(name, srcDir string) (string, []string, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+	if err := os.MkdirAll(dstDir, dirPerm); err != nil {
 		return "", nil, err
 	}
 	for _, e := range entries {
@@ -514,7 +501,7 @@ func ensureKindDirs(dir string) error {
 			continue
 		}
 		sub := filepath.Join(dir, k.PrimaryDir())
-		if err := os.MkdirAll(sub, 0o755); err != nil {
+		if err := os.MkdirAll(sub, dirPerm); err != nil {
 			return fmt.Errorf("não foi possível criar %s: %w", sub, err)
 		}
 	}
@@ -556,10 +543,10 @@ func (s *Store) Current() (string, error) {
 
 // SetCurrent registra o perfil usado por último.
 func (s *Store) SetCurrent(name string) error {
-	if err := os.MkdirAll(s.Root, 0o755); err != nil {
+	if err := os.MkdirAll(s.Root, dirPerm); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(s.Root, currentFile), []byte(name+"\n"), 0o644)
+	return os.WriteFile(filepath.Join(s.Root, currentFile), []byte(name+"\n"), filePerm)
 }
 
 // copyDir copia recursivamente src para dst, preservando permissões e
@@ -605,7 +592,7 @@ func copyDir(src, dst string) error {
 // explícita porque nem todo chamador vem de um WalkDir: SeedCredentials precisa
 // preservar o 0600 do auth.json.
 func copyFile(src, dst string, mode fs.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dst), dirPerm); err != nil {
 		return err
 	}
 	in, err := os.Open(src)

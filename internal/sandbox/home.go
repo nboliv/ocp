@@ -30,7 +30,16 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
+
+	"github.com/nboliv/ocp/internal/xdg"
+)
+
+// Permissões do que o sandbox cria. O HOME sombra e o .config dentro dele são
+// do usuário e de mais ninguém; o .agents do perfil segue a permissão do
+// próprio perfil, porque é lá que ele mora.
+const (
+	dirPerm     = 0o755
+	privatePerm = 0o700
 )
 
 // Isolated são as entradas do home real que o sandbox não espelha, porque é
@@ -45,6 +54,14 @@ var Isolated = []string{".config", ".opencode", ".claude", ".agents"}
 // sandbox ela aponta para <perfil>/.agents, de modo que instalar uma skill com
 // o HOME sombra escreve no perfil, e não no home real.
 const AgentsDir = ".agents"
+
+// O caminho que o sandbox substitui: <sombra>/.config/opencode aponta para o
+// perfil. São constantes porque Build os escreve e LinkTarget os lê — quem
+// pergunta de fora não precisa conhecer o layout.
+const (
+	configDirName = ".config"
+	opencodeDir   = "opencode"
+)
 
 // Home é um HOME sintético montado para um perfil.
 type Home struct {
@@ -70,7 +87,7 @@ func Build(dir, realHome, profileDir string) (*Home, error) {
 	if dir == realHome {
 		return nil, fmt.Errorf("o HOME sombra não pode ser o próprio home (%s)", dir)
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(dir, privatePerm); err != nil {
 		return nil, fmt.Errorf("não foi possível criar o HOME sombra: %w", err)
 	}
 
@@ -82,23 +99,23 @@ func Build(dir, realHome, profileDir string) (*Home, error) {
 	// Nível 1: espelha $HOME, menos as entradas isoladas. .config e .agents
 	// entram em keep porque são montados logo abaixo — sem isso a poda os
 	// removeria a cada execução, só para recriá-los.
-	keep := map[string]bool{".config": true, AgentsDir: true}
+	keep := map[string]bool{configDirName: true, AgentsDir: true}
 	if err := mirror(realHome, dir, isolated, keep); err != nil {
 		return nil, err
 	}
 
 	// Nível 2: espelha ~/.config, menos opencode (que vira o perfil).
-	configDir := filepath.Join(dir, ".config")
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
+	configDir := filepath.Join(dir, configDirName)
+	if err := os.MkdirAll(configDir, privatePerm); err != nil {
 		return nil, err
 	}
-	realConfig := filepath.Join(realHome, ".config")
-	if err := mirror(realConfig, configDir, map[string]bool{"opencode": true}, nil); err != nil {
+	realConfig := filepath.Join(realHome, configDirName)
+	if err := mirror(realConfig, configDir, map[string]bool{opencodeDir: true}, nil); err != nil {
 		return nil, err
 	}
 
 	// E finalmente o perfil no lugar da configuração global.
-	link := filepath.Join(configDir, "opencode")
+	link := filepath.Join(configDir, opencodeDir)
 	if err := replaceSymlink(link, profileDir); err != nil {
 		return nil, err
 	}
@@ -107,7 +124,7 @@ func Build(dir, realHome, profileDir string) (*Home, error) {
 	// no HOME sombra — para que clone/import o levem junto e para que apagar o
 	// sombra continue não destruindo nada.
 	agents := filepath.Join(profileDir, AgentsDir)
-	if err := os.MkdirAll(agents, 0o755); err != nil {
+	if err := os.MkdirAll(agents, dirPerm); err != nil {
 		return nil, fmt.Errorf("não foi possível criar %s: %w", agents, err)
 	}
 	if err := replaceSymlink(filepath.Join(dir, AgentsDir), agents); err != nil {
@@ -115,6 +132,20 @@ func Build(dir, realHome, profileDir string) (*Home, error) {
 	}
 
 	return &Home{Dir: dir, ConfigDir: configDir, Profile: profileDir, AgentsDir: agents}, nil
+}
+
+// LinkTarget devolve o perfil para o qual um HOME sombra aponta, ou "" quando
+// ele ainda não foi montado — o que é normal: o sombra nasce no primeiro
+// launch e é remontado a cada um.
+//
+// Existe para que o "ocp doctor" possa conferir se o sombra aponta para onde
+// deveria sem precisar saber como ele é montado por dentro.
+func LinkTarget(shadowHome string) string {
+	target, err := os.Readlink(filepath.Join(shadowHome, configDirName, opencodeDir))
+	if err != nil {
+		return ""
+	}
+	return target
 }
 
 // mirror garante que dst contenha um symlink para cada entrada de src que não
@@ -184,50 +215,28 @@ func replaceSymlink(link, target string) error {
 // (o padrão) mantém tudo isso compartilhado com o home real.
 func (h *Home) Env(base []string, realHome, dataHome string) []string {
 	env := base
-	env = withEnv(env, "HOME", h.Dir)
-	env = withEnv(env, "XDG_CONFIG_HOME", h.ConfigDir)
+	env = xdg.Set(env, xdg.Home, h.Dir)
+	env = xdg.Set(env, xdg.ConfigHome, h.ConfigDir)
 
 	// Dados, cache e estado continuam compartilhados: é onde ficam auth.json,
 	// as sessões e o banco. Se o usuário já define os XDG, respeitamos.
-	for _, xdg := range []struct{ key, fallback string }{
-		{"XDG_DATA_HOME", filepath.Join(realHome, ".local", "share")},
-		{"XDG_CACHE_HOME", filepath.Join(realHome, ".cache")},
-		{"XDG_STATE_HOME", filepath.Join(realHome, ".local", "state")},
+	for _, v := range []struct{ key, fallback string }{
+		{xdg.DataHome, filepath.Join(realHome, ".local", "share")},
+		{xdg.CacheHome, filepath.Join(realHome, ".cache")},
+		{xdg.StateHome, filepath.Join(realHome, ".local", "state")},
 	} {
-		value := lookupEnv(base, xdg.key)
+		value := xdg.Lookup(base, v.key)
 		if value == "" {
-			value = xdg.fallback
+			value = v.fallback
 		}
-		env = withEnv(env, xdg.key, value)
+		env = xdg.Set(env, v.key, value)
 	}
 
 	// O isolamento de dados vem depois e vence até um XDG_DATA_HOME herdado —
 	// pelo mesmo motivo do XDG_CONFIG_HOME: herdar o do ambiente devolveria o
 	// perfil para os dados de onde ele deveria estar saindo.
 	if dataHome != "" {
-		env = withEnv(env, "XDG_DATA_HOME", dataHome)
+		env = xdg.Set(env, xdg.DataHome, dataHome)
 	}
 	return env
-}
-
-func lookupEnv(env []string, key string) string {
-	prefix := key + "="
-	for _, kv := range env {
-		if strings.HasPrefix(kv, prefix) {
-			return strings.TrimPrefix(kv, prefix)
-		}
-	}
-	return ""
-}
-
-func withEnv(base []string, key, value string) []string {
-	prefix := key + "="
-	out := make([]string, 0, len(base)+1)
-	for _, kv := range base {
-		if strings.HasPrefix(kv, prefix) {
-			continue
-		}
-		out = append(out, kv)
-	}
-	return append(out, prefix+value)
 }

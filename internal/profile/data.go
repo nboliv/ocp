@@ -21,7 +21,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
+
+	"github.com/nboliv/ocp/internal/xdg"
 )
 
 const (
@@ -60,15 +61,20 @@ func (s *Store) DataPath(name string) string {
 	return filepath.Join(s.Root, dataDir, name)
 }
 
+// dataMark liga o isolamento de dados. Ele é o único marcador com um "depois":
+// o diretório precisa existir antes do launch, porque é o OpenCode que escreve
+// nele.
+var dataMark = marker{
+	file:    DataMarker,
+	on:      "ligar o isolamento de dados",
+	off:     "desligar o isolamento de dados",
+	explain: func(s *Store, name string) string { return fmt.Sprintf(markerTemplate, s.DataPath(name)) },
+	after:   func(s *Store, name string) error { _, err := s.EnsureDataDir(name); return err },
+}
+
 // DataIsolated informa se o perfil tem dados próprios em vez de compartilhá-los
 // com o home real.
-func (s *Store) DataIsolated(name string) bool {
-	if ValidateName(name) != nil {
-		return false
-	}
-	_, err := os.Stat(filepath.Join(s.Path(name), DataMarker))
-	return err == nil
-}
+func (s *Store) DataIsolated(name string) bool { return s.hasMarker(name, dataMark) }
 
 // SetDataIsolated liga ou desliga o isolamento de dados de um perfil.
 //
@@ -76,42 +82,27 @@ func (s *Store) DataIsolated(name string) bool {
 // prontos para quando o isolamento for religado. Quem quiser removê-los de
 // verdade usa "ocp rm".
 func (s *Store) SetDataIsolated(name string, on bool) error {
-	dir, err := s.Resolve(name)
-	if err != nil {
-		return err
-	}
-	marker := filepath.Join(dir, DataMarker)
-
-	if !on {
-		if err := os.Remove(marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("não foi possível desligar o isolamento de dados: %w", err)
-		}
-		return nil
-	}
-
-	data := fmt.Sprintf(markerTemplate, s.DataPath(name))
-	if err := os.WriteFile(marker, []byte(data), 0o644); err != nil {
-		return fmt.Errorf("não foi possível ligar o isolamento de dados: %w", err)
-	}
-	// O diretório precisa existir antes do launch: o OpenCode escreve nele.
-	if err := os.MkdirAll(s.DataPath(name), 0o700); err != nil {
-		return fmt.Errorf("não foi possível criar o diretório de dados: %w", err)
-	}
-	return nil
+	return s.toggleMarker(name, dataMark, on)
 }
 
 // DefaultDataHome devolve a raiz de dados que o OpenCode usa por padrão,
 // respeitando $XDG_DATA_HOME e caindo em ~/.local/share. É a raiz, não o
 // diretório do OpenCode dentro dela.
 func DefaultDataHome() (string, error) {
-	if v := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); v != "" {
-		return expandHome(v)
+	return xdg.Base(xdg.DataHome, ".local", "share")
+}
+
+// EnsureDataDir cria, se preciso, e devolve o XDG_DATA_HOME do perfil.
+//
+// O diretório precisa existir antes do launch: o OpenCode escreve nele. Marcar
+// o perfil e abri-lo são caminhos diferentes que chegam aqui, e os dois têm que
+// criar com a mesma permissão — é onde ficam as credenciais.
+func (s *Store) EnsureDataDir(name string) (string, error) {
+	dir := s.DataPath(name)
+	if err := os.MkdirAll(dir, privatePerm); err != nil {
+		return "", fmt.Errorf("não foi possível criar o diretório de dados: %w", err)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("não foi possível determinar o diretório home: %w", err)
-	}
-	return filepath.Join(home, ".local", "share"), nil
+	return dir, nil
 }
 
 // CredentialsPresent devolve, em ordem, os CredentialFiles que existem dentro
@@ -151,7 +142,7 @@ func SeedCredentials(dstHome, srcHome string) ([]string, error) {
 		if _, err := os.Stat(dst); err == nil {
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		if err := os.MkdirAll(filepath.Dir(dst), privatePerm); err != nil {
 			return copied, err
 		}
 		// A permissão vem da origem: o auth.json do OpenCode é 0600 e tem que

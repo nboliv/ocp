@@ -20,78 +20,111 @@ const (
 	KindPlugin  Kind = "plugin"
 )
 
+// kindSpec reúne tudo que distingue um tipo dos outros. Acrescentar um tipo é
+// acrescentar uma linha em kindSpecs — e, se o formato for inédito, um scanner.
+//
+// O que não está aqui é o texto em português. Rótulos e concordância são da
+// CLI (ver cmd/ocp/text.go), porque são a única parte que muda com o idioma.
+// Os nomes aceitos na linha de comando ficam, porque são identificadores e não
+// prosa: quem digita "ocp agentes" espera o mesmo resultado em qualquer lugar.
+type kindSpec struct {
+	kind Kind
+	// dirs são os diretórios que o OpenCode lê para o tipo. Ele aceita a forma
+	// singular e a plural — verificado com "opencode agent list", que carrega
+	// tanto agent/ quanto agents/.
+	dirs []string
+	// primary é o diretório criado por "ocp new".
+	primary string
+	// cli é o subcomando ("ocp agents"); aliases são as outras formas aceitas
+	// em ParseKind e no --only.
+	cli     string
+	aliases []string
+	// scan interpreta uma entrada de diretório como item do tipo.
+	scan scanner
+}
+
+var kindSpecs = []kindSpec{
+	{
+		kind: KindAgent, dirs: []string{"agent", "agents"}, primary: AgentDir,
+		cli: "agents", aliases: []string{"agente", "agentes"}, scan: scanMarkdown,
+	},
+	{
+		kind: KindSkill, dirs: []string{"skill", "skills"}, primary: SkillsDir,
+		cli: "skills", scan: scanSkill,
+	},
+	{
+		kind: KindCommand, dirs: []string{"command", "commands"}, primary: CommandDir,
+		cli: "commands", aliases: []string{"comando", "comandos"}, scan: scanMarkdown,
+	},
+	{
+		kind: KindPlugin, dirs: []string{"plugin", "plugins"}, primary: PluginDir,
+		cli: "plugins", scan: scanPlugin,
+	},
+}
+
 // AllKinds lista todos os tipos, na ordem em que fazem sentido para o usuário.
-var AllKinds = []Kind{KindAgent, KindSkill, KindCommand, KindPlugin}
+var AllKinds = func() []Kind {
+	out := make([]Kind, 0, len(kindSpecs))
+	for _, s := range kindSpecs {
+		out = append(out, s.kind)
+	}
+	return out
+}()
 
-// ParseKind converte o nome usado na CLI para um Kind.
+var specs = func() map[Kind]kindSpec {
+	m := make(map[Kind]kindSpec, len(kindSpecs))
+	for _, s := range kindSpecs {
+		m[s.kind] = s
+	}
+	return m
+}()
+
+// ParseKind converte o nome usado na CLI para um Kind. Aceita o subcomando, as
+// duas formas de diretório e os apelidos declarados no spec.
 func ParseKind(s string) (Kind, error) {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "agent", "agents", "agente", "agentes":
-		return KindAgent, nil
-	case "skill", "skills":
-		return KindSkill, nil
-	case "command", "commands", "comando", "comandos":
-		return KindCommand, nil
-	case "plugin", "plugins":
-		return KindPlugin, nil
+	want := strings.ToLower(strings.TrimSpace(s))
+	for _, spec := range kindSpecs {
+		if want == spec.cli || want == string(spec.kind) {
+			return spec.kind, nil
+		}
+		for _, name := range append(spec.dirs, spec.aliases...) {
+			if want == name {
+				return spec.kind, nil
+			}
+		}
 	}
-	return "", fmt.Errorf("tipo desconhecido %q (use agents, skills, commands ou plugins)", s)
+	names := make([]string, 0, len(kindSpecs))
+	for _, spec := range kindSpecs {
+		names = append(names, spec.cli)
+	}
+	return "", fmt.Errorf("tipo desconhecido %q (use %s)", s, joinOr(names))
 }
 
-// Dirs devolve os diretórios que o OpenCode lê para esse tipo. Ele aceita a
-// forma singular e a plural — verificado com "opencode agent list", que carrega
-// tanto agent/ quanto agents/.
-func (k Kind) Dirs() []string {
-	switch k {
-	case KindAgent:
-		return []string{"agent", "agents"}
-	case KindSkill:
-		return []string{"skill", "skills"}
-	case KindCommand:
-		return []string{"command", "commands"}
-	case KindPlugin:
-		return []string{"plugin", "plugins"}
+// joinOr enumera as opções de um erro: "a, b, c ou d".
+func joinOr(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
 	}
-	return nil
+	return strings.Join(names[:len(names)-1], ", ") + " ou " + names[len(names)-1]
 }
+
+// Dirs devolve os diretórios que o OpenCode lê para esse tipo.
+func (k Kind) Dirs() []string { return specs[k].dirs }
 
 // PrimaryDir é o diretório criado por "ocp new" para esse tipo.
 func (k Kind) PrimaryDir() string {
-	switch k {
-	case KindAgent:
-		return AgentDir
-	case KindSkill:
-		return SkillsDir
-	case KindCommand:
-		return CommandDir
-	case KindPlugin:
-		return PluginDir
+	if spec, ok := specs[k]; ok {
+		return spec.primary
 	}
 	return string(k)
 }
 
-// Label devolve o nome do tipo em português, no singular e no plural.
-func (k Kind) Label() (singular, plural string) {
-	switch k {
-	case KindAgent:
-		return "agente", "agentes"
-	case KindSkill:
-		return "skill", "skills"
-	case KindCommand:
-		return "comando", "comandos"
-	case KindPlugin:
-		return "plugin", "plugins"
+// CLIName é o subcomando que lista o tipo ("agents", "skills", ...).
+func (k Kind) CLIName() string {
+	if spec, ok := specs[k]; ok {
+		return spec.cli
 	}
-	return string(k), string(k)
-}
-
-// Suffix é a vogal de concordância do tipo: "a" para skill, "o" para o resto.
-// Existe só para as mensagens saírem em português correto.
-func (k Kind) Suffix() string {
-	if k == KindSkill {
-		return "a"
-	}
-	return "o"
+	return string(k)
 }
 
 // Entry é um item de configuração de um perfil: um agente, uma skill, um
@@ -109,6 +142,96 @@ type Entry struct {
 	IsDir bool
 	// HasManifest só se aplica a skills: indica se o SKILL.md existe.
 	HasManifest bool
+}
+
+// EntriesNotFoundError diz quais nomes não existem no perfil, e o que existe
+// no lugar deles.
+//
+// Ele carrega os dados em vez de uma frase pronta: quem formata é a CLI, que
+// sabe o idioma, a concordância e se a saída é texto ou JSON.
+type EntriesNotFoundError struct {
+	Kind      Kind
+	Missing   []string
+	Available []string
+}
+
+// Error descreve a falha sem depender de concordância de gênero — a versão
+// bem escrita é montada pela CLI. Este texto existe para o erro continuar
+// legível se aparecer em um log ou em um teste.
+func (e *EntriesNotFoundError) Error() string {
+	missing := strings.Join(e.Missing, ", ")
+	if len(e.Available) == 0 {
+		return fmt.Sprintf("%s: não encontrado: %s (o perfil não tem nenhum item deste tipo)",
+			e.Kind, missing)
+	}
+	return fmt.Sprintf("%s: não encontrado: %s (disponíveis: %s)",
+		e.Kind, missing, strings.Join(e.Available, ", "))
+}
+
+// scanner interpreta uma entrada de diretório como item de um tipo. É a única
+// diferença real entre os tipos — o resto é nome de diretório.
+type scanner func(c scanCtx) (Entry, bool)
+
+// scanCtx é a entrada já resolvida: o symlink seguido, o caminho montado.
+type scanCtx struct {
+	kind  Kind
+	name  string
+	path  string
+	isDir bool
+}
+
+// scanMarkdown lê um arquivo .md com frontmatter — agentes e comandos.
+func scanMarkdown(c scanCtx) (Entry, bool) {
+	if c.isDir || !strings.EqualFold(filepath.Ext(c.name), ".md") {
+		return Entry{}, false
+	}
+	entry := Entry{
+		Kind: c.kind,
+		Name: strings.TrimSuffix(c.name, filepath.Ext(c.name)),
+		Path: c.path,
+	}
+	if data, err := os.ReadFile(c.path); err == nil {
+		fm := ParseFrontmatter(data)
+		if v := fm.String("name"); v != "" {
+			entry.Name = v
+		}
+		entry.Description = fm.String("description")
+	}
+	return entry, true
+}
+
+// scanSkill lê um diretório com SKILL.md dentro. A skill sem manifesto entra
+// na lista assim mesmo: ela existe no disco, e é isso que o usuário precisa
+// saber para arrumá-la ou removê-la.
+func scanSkill(c scanCtx) (Entry, bool) {
+	if !c.isDir {
+		return Entry{}, false
+	}
+	entry := Entry{Kind: c.kind, Name: c.name, Path: c.path, IsDir: true}
+	if data, err := os.ReadFile(filepath.Join(c.path, SkillFile)); err == nil {
+		entry.HasManifest = true
+		fm := ParseFrontmatter(data)
+		if v := fm.String("name"); v != "" {
+			entry.Name = v
+		}
+		entry.Description = fm.String("description")
+	}
+	return entry, true
+}
+
+// pluginExts são as extensões reconhecidas pelo OpenCode em plugin/.
+var pluginExts = map[string]bool{".js": true, ".ts": true}
+
+// scanPlugin lê um arquivo .js/.ts. Plugins não têm frontmatter.
+func scanPlugin(c scanCtx) (Entry, bool) {
+	if c.isDir || !pluginExts[strings.ToLower(filepath.Ext(c.name))] {
+		return Entry{}, false
+	}
+	return Entry{
+		Kind: c.kind,
+		Name: strings.TrimSuffix(c.name, filepath.Ext(c.name)),
+		Path: c.path,
+	}, true
 }
 
 // List devolve os itens de um tipo dentro de um perfil, em ordem alfabética.
@@ -139,8 +262,13 @@ func List(profileDir string, k Kind) ([]Entry, error) {
 	return out, nil
 }
 
-// scanEntry interpreta uma entrada de diretório conforme o tipo.
+// scanEntry resolve o que é comum a todos os tipos — entradas ocultas,
+// symlinks para diretório — e entrega o resto ao scanner do tipo.
 func scanEntry(dir string, e fs.DirEntry, k Kind) (Entry, bool) {
+	spec, ok := specs[k]
+	if !ok {
+		return Entry{}, false
+	}
 	name := e.Name()
 	if strings.HasPrefix(name, ".") {
 		return Entry{}, false
@@ -153,57 +281,12 @@ func scanEntry(dir string, e fs.DirEntry, k Kind) (Entry, bool) {
 			isDir = info.IsDir()
 		}
 	}
-
-	switch k {
-	case KindSkill:
-		if !isDir {
-			return Entry{}, false
-		}
-		entry := Entry{Kind: k, Name: name, Path: path, IsDir: true}
-		if data, err := os.ReadFile(filepath.Join(path, SkillFile)); err == nil {
-			entry.HasManifest = true
-			fm := ParseFrontmatter(data)
-			if v := fm.String("name"); v != "" {
-				entry.Name = v
-			}
-			entry.Description = fm.String("description")
-		}
-		return entry, true
-
-	case KindAgent, KindCommand:
-		if isDir || !strings.EqualFold(filepath.Ext(name), ".md") {
-			return Entry{}, false
-		}
-		entry := Entry{
-			Kind: k,
-			Name: strings.TrimSuffix(name, filepath.Ext(name)),
-			Path: path,
-		}
-		if data, err := os.ReadFile(path); err == nil {
-			fm := ParseFrontmatter(data)
-			if v := fm.String("name"); v != "" {
-				entry.Name = v
-			}
-			entry.Description = fm.String("description")
-		}
-		return entry, true
-
-	case KindPlugin:
-		if isDir || !pluginExts[strings.ToLower(filepath.Ext(name))] {
-			return Entry{}, false
-		}
-		return Entry{
-			Kind: k,
-			Name: strings.TrimSuffix(name, filepath.Ext(name)),
-			Path: path,
-		}, true
-	}
-	return Entry{}, false
+	return spec.scan(scanCtx{kind: k, name: name, path: path, isDir: isDir})
 }
 
 // Remove apaga os itens cujo nome (ou nome de arquivo) bate com names.
-// Devolve os caminhos removidos. Nomes sem correspondência viram erro, e nada
-// é removido nesse caso.
+// Devolve os caminhos removidos. Nomes sem correspondência viram
+// *EntriesNotFoundError, e nada é removido nesse caso.
 func Remove(profileDir string, k Kind, names []string) ([]string, error) {
 	entries, err := List(profileDir, k)
 	if err != nil {
@@ -222,17 +305,11 @@ func Remove(profileDir string, k Kind, names []string) ([]string, error) {
 	}
 
 	if len(missing) > 0 {
-		singular, plural := k.Label()
 		available := make([]string, 0, len(entries))
 		for _, e := range entries {
 			available = append(available, e.Name)
 		}
-		msg := fmt.Sprintf("%s não encontrad%s: %s", singular, k.Suffix(), strings.Join(missing, ", "))
-		if len(available) == 0 {
-			return nil, fmt.Errorf("%s\nnenhum%s %s neste perfil", msg,
-				strings.TrimSuffix(k.Suffix(), "o"), singular)
-		}
-		return nil, fmt.Errorf("%s\n%s disponíveis:\n  %s", msg, plural, strings.Join(available, "\n  "))
+		return nil, &EntriesNotFoundError{Kind: k, Missing: missing, Available: available}
 	}
 
 	removed := make([]string, 0, len(targets))

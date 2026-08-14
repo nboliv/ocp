@@ -22,12 +22,12 @@ func TestListAgentsWithAndWithoutFrontmatter(t *testing.T) {
 	writeFile(t, filepath.Join(agentDir, ".oculto.md"), "---\nname: oculto\n---\n")
 	writeFile(t, filepath.Join(agentDir, "sub", "aninhado.md"), "---\nname: aninhado\n---\n")
 
-	agents, err := ListAgents(dir)
+	agents, err := List(dir, KindAgent)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := []Agent{
+	want := []Entry{
 		{Name: "backend", Description: "Agente principal do perfil backend"},
 		{Name: "cru", Description: ""},
 		{Name: "mudo", Description: ""},
@@ -41,8 +41,11 @@ func TestListAgentsWithAndWithoutFrontmatter(t *testing.T) {
 			t.Errorf("agente[%d] = {%q, %q}, quer {%q, %q}",
 				i, agents[i].Name, agents[i].Description, w.Name, w.Description)
 		}
-		if agents[i].File == "" {
+		if agents[i].Path == "" {
 			t.Errorf("agente[%d] sem caminho de arquivo", i)
+		}
+		if agents[i].IsDir {
+			t.Errorf("agente[%d] marcado como diretório", i)
 		}
 	}
 }
@@ -53,7 +56,7 @@ func TestListAgentsUsesFrontmatterNameOverFilename(t *testing.T) {
 	writeFile(t, filepath.Join(dir, AgentDir, "arquivo.md"),
 		"---\nname: nome-do-frontmatter\ndescription: x\n---\n")
 
-	agents, err := ListAgents(dir)
+	agents, err := List(dir, KindAgent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +71,7 @@ func TestListAgentsEmptyAndMissingDir(t *testing.T) {
 	// Perfil sem diretório agent/.
 	dir := s.Path("vazio")
 	writeFile(t, filepath.Join(dir, ConfigFile), "{}")
-	agents, err := ListAgents(dir)
+	agents, err := List(dir, KindAgent)
 	if err != nil {
 		t.Fatalf("perfil sem agent/ não deveria dar erro: %v", err)
 	}
@@ -81,7 +84,7 @@ func TestListAgentsEmptyAndMissingDir(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, AgentDir, "novo.md")); err != nil {
 		t.Fatal(err)
 	}
-	agents, err = ListAgents(dir)
+	agents, err = List(dir, KindAgent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,12 +110,12 @@ func TestListSkills(t *testing.T) {
 	writeFile(t, filepath.Join(skillsDir, "README.md"), "x")
 	writeFile(t, filepath.Join(skillsDir, ".cache", SkillFile), "---\nname: cache\n---\n")
 
-	skills, err := ListSkills(dir)
+	skills, err := List(dir, KindSkill)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := []Skill{
+	want := []Entry{
 		{Name: "cru", Description: "", HasManifest: true},
 		{Name: "deploy", Description: "Publica a aplicação", HasManifest: true},
 		{Name: "incompleta", Description: "", HasManifest: false},
@@ -126,6 +129,10 @@ func TestListSkills(t *testing.T) {
 		if got.Name != w.Name || got.Description != w.Description || got.HasManifest != w.HasManifest {
 			t.Errorf("skill[%d] = %+v, quer %+v", i, got, w)
 		}
+		// Skill é o único tipo cujo item é um diretório: é ele que o rm apaga.
+		if !got.IsDir {
+			t.Errorf("skill[%d] não marcada como diretório", i)
+		}
 	}
 }
 
@@ -134,7 +141,7 @@ func TestListSkillsEmptyAndMissingDir(t *testing.T) {
 
 	dir := s.Path("sem-skills")
 	writeFile(t, filepath.Join(dir, ConfigFile), "{}")
-	skills, err := ListSkills(dir)
+	skills, err := List(dir, KindSkill)
 	if err != nil {
 		t.Fatalf("perfil sem skills/ não deveria dar erro: %v", err)
 	}
@@ -143,7 +150,7 @@ func TestListSkillsEmptyAndMissingDir(t *testing.T) {
 	}
 
 	dir = mustCreate(t, s, "novo")
-	skills, err = ListSkills(dir)
+	skills, err = List(dir, KindSkill)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +172,7 @@ func TestListPlugins(t *testing.T) {
 	writeFile(t, filepath.Join(pluginDir, ".oculto.js"), "x")
 	writeFile(t, filepath.Join(pluginDir, "sub", "aninhado.js"), "x")
 
-	plugins, err := ListPlugins(dir)
+	plugins, err := List(dir, KindPlugin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +184,7 @@ func TestListPlugins(t *testing.T) {
 		if plugins[i].Name != w {
 			t.Errorf("plugin[%d] = %q, quer %q", i, plugins[i].Name, w)
 		}
-		if plugins[i].File == "" {
+		if plugins[i].Path == "" {
 			t.Errorf("plugin[%d] sem caminho", i)
 		}
 	}
@@ -188,7 +195,7 @@ func TestListPluginsEmptyAndMissingDir(t *testing.T) {
 
 	dir := s.Path("sem-plugins")
 	writeFile(t, filepath.Join(dir, ConfigFile), "{}")
-	plugins, err := ListPlugins(dir)
+	plugins, err := List(dir, KindPlugin)
 	if err != nil {
 		t.Fatalf("perfil sem plugin/ não deveria dar erro: %v", err)
 	}
@@ -197,7 +204,7 @@ func TestListPluginsEmptyAndMissingDir(t *testing.T) {
 	}
 
 	dir = mustCreate(t, s, "novo")
-	plugins, err = ListPlugins(dir)
+	plugins, err = List(dir, KindPlugin)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -32,6 +32,11 @@ Cada proposta cita o código de origem por `arquivo:linha`.
 | P11 | Seams para `cwd`/`home` (testabilidade) | Manutenibilidade | Médio | Médio |
 | P12 | Ajustes pontuais de manutenção | Manutenibilidade | Baixo | Baixo |
 
+**Status:** as quatro etapas do roadmap foram aplicadas — ver o fim do
+documento. As seções abaixo descrevem o problema como ele era, e ficam como
+registro do porquê de cada mudança. O único item não feito é o P12.5 (quebrar o
+README em `docs/`).
+
 ---
 
 ## P1 — Tabela única de `Kind` (extensibilidade)
@@ -690,9 +695,33 @@ entrada em `kindSpecs`) e, sem tocar em mais nada, ganhei `ocp mcps`,
 tinha a linha dele — que é exatamente o comportamento documentado. O
 experimento foi revertido.
 
-**Etapa 4 — camadas (~1 dia, opcional)** — resta P7 (view/render), P11 (seams)
-e P10 (redesenho de pacotes). P6 saiu daqui: foi feito junto com o P1.
+**Etapa 4 — camadas — ✅ concluída**
+P7 (view/render), P11 (seams) e P10 (redesenho de pacotes). P6 saiu daqui: foi
+feito junto com o P1, na etapa 3.
 
-P10 deve ser o último — é o que mais mexe em imports, e faz mais sentido agora
-que as fronteiras estão no lugar. P11 ficou menor do que era: o doctor já não
-chama `os.Getwd`, e sobraram os do `bind` e do `WarnCwdLeak`.
+O que foi feito:
+
+- `cmd/ocp/render.go` (hoje `internal/cli/render.go`) define `view` com `JSON()`
+  e `Text(w)`, e `render(cmd, asJSON, v)` escolhe. `listView`, `showView`,
+  `entriesView` e o próprio `report` do doctor a implementam. O `show` parou de
+  percorrer os tipos duas vezes, e `dataRows`/`dataDetail` viraram um
+  `dataView` com dois métodos.
+- `Env` ganhou `Getwd` e `Home` como campos, com `Cwd()`/`RealHome()` para quem
+  tolera não saber. `WarnCwdLeak` recebe cwd e home em vez de descobri-los, e
+  `LaunchEnv` virou `launch.Environ(store, name, dir, realHome, opts)`. Os
+  testes do aviso deixaram de usar `os.Chdir` e `t.Setenv("HOME")` — descrevem
+  o ambiente e rodam sem disputar estado global.
+- Os pacotes ficaram assim:
+
+  ```
+  internal/launch/   binário, ambiente do launch, HOME sombra, aviso de cwd
+  internal/term/     renomeação da janela (tmux e OSC 2)
+  internal/cli/      Env, comandos, completion, render, texto pt-BR
+  cmd/ocp/main.go    15 linhas: versão de build e código de saída
+  ```
+
+  `cmdutil` deixou de existir. A tradução de erro para código de saída virou
+  `cli.Run`, que é testável — e ganhou teste, coisa que o `main()` não tinha.
+
+Os dois formatos de saída de `list`, `show`, `agents` e `doctor` foram
+conferidos contra os anteriores, campo a campo.

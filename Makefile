@@ -4,7 +4,7 @@ VERSION     ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 
 PREFIX      ?= $(HOME)/.local/bin
 DIST        := dist
 
-# CGO desligado: binários estáticos e cross-compile sem toolchain de C.
+# CGO off: static binaries and cross-compilation with no C toolchain.
 export CGO_ENABLED := 0
 
 LDFLAGS := -s -w -X main.version=$(VERSION)
@@ -13,53 +13,55 @@ PLATFORMS := darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 
 .PHONY: all build install uninstall test vet fmt lint clean release help
 
-all: build ## Compila o binário (padrão)
+all: build ## Build the binary (default)
 
-build: ## Compila ./ocp para a plataforma atual
+build: ## Build ./ocp for the current platform
 	go build -ldflags '$(LDFLAGS)' -o $(BINARY) $(PKG)
 
-install: build ## Instala o binário em $(PREFIX)
+install: build ## Install the binary into $(PREFIX)
 	@mkdir -p $(PREFIX)
 	install -m 0755 $(BINARY) $(PREFIX)/$(BINARY)
-	@echo "instalado em $(PREFIX)/$(BINARY)"
+	@echo "installed at $(PREFIX)/$(BINARY)"
 	@case ":$$PATH:" in \
 	  *":$(PREFIX):"*) ;; \
-	  *) echo "aviso: $(PREFIX) não está no PATH" ;; \
+	  *) echo "warning: $(PREFIX) is not on your PATH" ;; \
 	esac
 
-uninstall: ## Remove o binário de $(PREFIX)
+uninstall: ## Remove the binary from $(PREFIX)
 	rm -f $(PREFIX)/$(BINARY)
 
-test: ## Roda os testes
+test: ## Run the tests
 	go test ./...
 
-vet: ## Roda o go vet
+vet: ## Run go vet
 	go vet ./...
 
-fmt: ## Formata o código
+fmt: ## Format the code
 	gofmt -w .
 
-lint: ## Confere formatação e roda o vet
+lint: ## Check formatting and run go vet
 	@out=$$(gofmt -l .); \
-	if [ -n "$$out" ]; then echo "gofmt pendente em:"; echo "$$out"; exit 1; fi
+	if [ -n "$$out" ]; then echo "gofmt pending in:"; echo "$$out"; exit 1; fi
 	go vet ./...
 
-release: ## Compila para darwin/linux em amd64/arm64 dentro de dist/
+release: ## Build for darwin/linux on amd64/arm64 into dist/, with checksums
 	@rm -rf $(DIST)
 	@mkdir -p $(DIST)
 	@for platform in $(PLATFORMS); do \
 	  os=$${platform%/*}; arch=$${platform#*/}; \
 	  name=$(BINARY)-$(VERSION)-$$os-$$arch; \
 	  echo "-> $$name"; \
-	  GOOS=$$os GOARCH=$$arch go build -ldflags '$(LDFLAGS)' -o $(DIST)/$$name/$(BINARY) $(PKG) || exit 1; \
-	  tar -czf $(DIST)/$$name.tar.gz -C $(DIST)/$$name $(BINARY) || exit 1; \
+	  GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags '$(LDFLAGS)' -o $(DIST)/$$name/$(BINARY) $(PKG) || exit 1; \
+	  cp LICENSE README.md $(DIST)/$$name/ || exit 1; \
+	  tar -czf $(DIST)/$$name.tar.gz -C $(DIST)/$$name . || exit 1; \
 	  rm -rf $(DIST)/$$name; \
 	done
-	@echo "artefatos em $(DIST)/"
+	@cd $(DIST) && shasum -a 256 *.tar.gz > SHA256SUMS
+	@echo "artifacts in $(DIST)/"
 
-clean: ## Remove binário e artefatos
+clean: ## Remove the binary and the artifacts
 	rm -rf $(BINARY) $(DIST)
 
-help: ## Lista os alvos disponíveis
+help: ## List the available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
 	  | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'

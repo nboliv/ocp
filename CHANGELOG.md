@@ -1,0 +1,46 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+Preparing the first public release.
+
+### Added
+
+- Isolated profiles through a shadow `$HOME`, so a profile sees only its own
+  agents, skills, commands and plugins.
+- Optional per-profile data isolation (`--isolate-data`): separate credentials,
+  sessions and database.
+- Optional strict mode (`--strict`), closing the working-directory discovery
+  gap.
+- Project binding (`ocp bind`), tying a directory to a profile through an `.ocp`
+  file.
+- Profile management: `new`, `import`, `clone`, `mv`, `rm`, `clear`.
+- Listings per kind (`agents`, `skills`, `commands`, `plugins`) with per-item
+  removal.
+- `ocp show` and `ocp doctor`, both with `--json`.
+- `ocp exec`, to run a command under a profile's shadow HOME.
+- Shell completion for bash and zsh, discovering profiles at run time.
+- Per-profile opencode binary through `.ocp-bin`.
+- Open-source project files: `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`,
+  `SECURITY.md`, issue and pull request templates, Dependabot, a `govulncheck`
+  CI job and a tag-triggered release workflow publishing checksummed tarballs.
+
+### Changed
+
+- The CLI, the source comments and the tests are now in English. The Portuguese
+  documentation lives on in [`README.pt-BR.md`](README.pt-BR.md).
+- The `rm`/`clear` confirmation prompt reads `[y/N]` and accepts `y`/`yes` (it
+  previously accepted the Portuguese `s`/`sim`).
+- `ocp doctor` levels in `--json` output are `ok`/`warn`/`error`, and its
+  sections are `environment`/`profiles`.
+- Kind aliases in Portuguese (`agente`, `agentes`, `comando`, `comandos`) were
+  dropped; the singular and plural English forms were already accepted.
+- `make release` now builds with `-trimpath`, bundles `LICENSE` and `README.md`
+  into each tarball, and writes a `SHA256SUMS` file.
+
+[Unreleased]: https://github.com/nboliv/ocp/commits/master

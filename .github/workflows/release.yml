@@ -1,0 +1,44 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: build and publish
+    runs-on: ubuntu-latest
+    permissions:
+      # Needed to create the GitHub release and upload the artifacts.
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # make release derives the version from `git describe`, which needs
+          # the tags.
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: test
+        run: go test ./...
+        env:
+          CGO_ENABLED: "1"
+
+      - name: build release artifacts
+        run: make release VERSION=${GITHUB_REF_NAME}
+
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            dist/*.tar.gz dist/SHA256SUMS

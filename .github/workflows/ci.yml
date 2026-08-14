@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
 
 permissions:
@@ -42,7 +42,13 @@ jobs:
         run: go build ./...
 
       - name: go test
+        # O detector de corrida precisa de cgo no Linux (no macOS ele passa
+        # mesmo sem, o que escondia a quebra em metade da matriz). O
+        # CGO_ENABLED=0 do job vale para o build e para o release, onde o que
+        # se quer é um binário estático — não para os testes.
         run: go test -race ./...
+        env:
+          CGO_ENABLED: "1"
 
       - name: smoke test
         run: |

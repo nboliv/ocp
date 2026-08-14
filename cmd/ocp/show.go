@@ -13,12 +13,14 @@ import (
 )
 
 func newShowCmd(env *cmdutil.Env) *cobra.Command {
-	return &cobra.Command{
+	var asJSON bool
+
+	cmd := &cobra.Command{
 		Use:   "show <perfil>",
 		Short: "Mostra os detalhes de um perfil",
 		Long: "Reúne em uma tela o que está espalhado pelos outros comandos: onde o\n" +
-			"perfil mora, se ele compartilha ou isola os dados, qual é o agente\n" +
-			"padrão e quanto de cada tipo ele tem.",
+			"perfil mora, se ele compartilha ou isola os dados, se roda em modo\n" +
+			"estrito, qual é o agente padrão e quanto de cada tipo ele tem.",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: cmdutil.CompleteProfiles(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -27,12 +29,39 @@ func newShowCmd(env *cmdutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			agent, err := defaultAgent(dir)
+			if err != nil {
+				return err
+			}
+			current, _ := env.Store.Current()
+
+			if asJSON {
+				counts := make(map[string]int, len(profile.AllKinds))
+				for _, k := range profile.AllKinds {
+					entries, err := profile.List(dir, k)
+					if err != nil {
+						return err
+					}
+					counts[string(k)] = len(entries)
+				}
+				return writeJSON(cmd.OutOrStdout(), profileJSON{
+					Name:      name,
+					Current:   current == name,
+					Dir:       dir,
+					ShadowDir: env.Store.HomePath(name),
+					Strict:    env.Store.Strict(name),
+					Bin:       env.Store.Bin(name),
+					Data:      dataDetail(env.Store, name),
+					Agent:     agent,
+					Counts:    counts,
+				})
+			}
 
 			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
 			row := func(label, value string) { fmt.Fprintf(w, "%s\t%s\n", label, value) }
 
 			title := name
-			if current, _ := env.Store.Current(); current == name {
+			if current == name {
 				title += "  (perfil atual)"
 			}
 			row("perfil", title)
@@ -42,10 +71,9 @@ func newShowCmd(env *cmdutil.Env) *cobra.Command {
 			for _, line := range dataRows(env.Store, name) {
 				row(line.label, line.value)
 			}
-
-			agent, err := defaultAgent(dir)
-			if err != nil {
-				return err
+			row("modo estrito", strictState(env.Store, name))
+			if bin := env.Store.Bin(name); bin != "" {
+				row("binário", bin)
 			}
 			row("agente padrão", agent)
 
@@ -60,6 +88,8 @@ func newShowCmd(env *cmdutil.Env) *cobra.Command {
 			return w.Flush()
 		},
 	}
+	addJSONFlag(cmd, &asJSON)
+	return cmd
 }
 
 // showRow é um par rótulo/valor da tela do show.
@@ -84,6 +114,34 @@ func dataRows(store *profile.Store, name string) []showRow {
 		rows = append(rows, showRow{"credenciais", "nenhuma — autentique ao abrir o perfil"})
 	}
 	return rows
+}
+
+// dataDetail é a mesma informação de dataRows, na forma serializável.
+func dataDetail(store *profile.Store, name string) dataJSON {
+	if !store.DataIsolated(name) {
+		dir, _ := profile.DefaultDataHome()
+		return dataJSON{Isolated: false, Dir: dir}
+	}
+	dataHome := store.DataPath(name)
+	return dataJSON{
+		Isolated:    true,
+		Dir:         dataHome,
+		Credentials: profile.CredentialsPresent(dataHome),
+	}
+}
+
+// strictState descreve o modo estrito, dizendo o que ele custa quando o perfil
+// tem skills em .agents — que é justamente o que ele desliga sem distinguir.
+func strictState(store *profile.Store, name string) string {
+	if !store.Strict(name) {
+		return "desligado (o opencode ainda lê .claude, .agents e .opencode do cwd)"
+	}
+	state := "ligado (ignora .claude, .agents e .opencode do cwd)"
+	if skills, err := profile.ListAgentSkills(store.Path(name)); err == nil && len(skills) > 0 {
+		state += fmt.Sprintf(" — %s em .agents/skills não carregam",
+			count(len(skills), "skill", "skills"))
+	}
+	return state
 }
 
 // shadowState descreve o HOME sombra. Ele não existir é normal: o sandbox é

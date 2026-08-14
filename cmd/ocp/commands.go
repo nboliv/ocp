@@ -10,7 +10,9 @@ import (
 )
 
 func newListCmd(env *cmdutil.Env) *cobra.Command {
-	return &cobra.Command{
+	var asJSON bool
+
+	cmd := &cobra.Command{
 		Use:               "list",
 		Aliases:           []string{"ls"},
 		Short:             "Lista os perfis disponíveis",
@@ -21,12 +23,36 @@ func newListCmd(env *cmdutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			current, _ := env.Store.Current()
+
+			if asJSON {
+				type row struct {
+					Name         string `json:"name"`
+					Current      bool   `json:"current"`
+					Strict       bool   `json:"strict"`
+					DataIsolated bool   `json:"data_isolated"`
+				}
+				rows := make([]row, 0, len(names))
+				for _, n := range names {
+					rows = append(rows, row{
+						Name:         n,
+						Current:      n == current,
+						Strict:       env.Store.Strict(n),
+						DataIsolated: env.Store.DataIsolated(n),
+					})
+				}
+				return writeJSON(cmd.OutOrStdout(), map[string]any{
+					"root":     env.Store.Root,
+					"current":  current,
+					"profiles": rows,
+				})
+			}
+
 			if len(names) == 0 {
 				fmt.Fprintf(cmd.OutOrStdout(),
 					"nenhum perfil em %s\ncrie um com: ocp new <perfil>\n", env.Store.Root)
 				return nil
 			}
-			current, _ := env.Store.Current()
 			for _, n := range names {
 				if n == current {
 					fmt.Fprintf(cmd.OutOrStdout(), "* %s\n", n)
@@ -37,10 +63,12 @@ func newListCmd(env *cmdutil.Env) *cobra.Command {
 			return nil
 		},
 	}
+	addJSONFlag(cmd, &asJSON)
+	return cmd
 }
 
 func newNewCmd(env *cmdutil.Env) *cobra.Command {
-	var isolate bool
+	var isolate, strict bool
 
 	cmd := &cobra.Command{
 		Use:   "new <perfil>",
@@ -74,16 +102,26 @@ func newNewCmd(env *cmdutil.Env) *cobra.Command {
 					fmt.Fprintf(out, "  %s\n", l)
 				}
 			}
+			if strict {
+				lines, err := strictLines(env.Store, args[0], true)
+				if err != nil {
+					return err
+				}
+				for _, l := range lines {
+					fmt.Fprintf(out, "  %s\n", l)
+				}
+			}
 			fmt.Fprintf(out, "\nabra com: ocp %s\n", args[0])
 			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&isolate, "isolate-data", false, dataFlagHelp)
+	cmd.Flags().BoolVar(&strict, "strict", false, strictFlagHelp)
 	return cmd
 }
 
 func newCloneCmd(env *cmdutil.Env) *cobra.Command {
-	var isolate, share bool
+	var isolate, share, strict, noStrict bool
 
 	cmd := &cobra.Command{
 		Use:   "clone <origem> <novo>",
@@ -99,6 +137,9 @@ func newCloneCmd(env *cmdutil.Env) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if isolate && share {
 				return fmt.Errorf("--isolate-data e --share-data se contradizem")
+			}
+			if strict && noStrict {
+				return fmt.Errorf("--strict e --no-strict se contradizem")
 			}
 			src, dst := args[0], args[1]
 
@@ -130,12 +171,30 @@ func newCloneCmd(env *cmdutil.Env) *cobra.Command {
 					fmt.Fprintf(out, "  %s\n", l)
 				}
 			}
+
+			// O marcador de modo estrito também viaja na cópia; as flags só
+			// existem para decidir diferente da origem.
+			if strict || noStrict {
+				lines, err := strictLines(env.Store, dst, strict)
+				if err != nil {
+					return err
+				}
+				if noStrict {
+					lines = []string{"modo estrito desligado"}
+				}
+				for _, l := range lines {
+					fmt.Fprintf(out, "  %s\n", l)
+				}
+			}
 			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&isolate, "isolate-data", false, dataFlagHelp)
 	cmd.Flags().BoolVar(&share, "share-data", false,
 		"força o clone a compartilhar os dados, mesmo que a origem os isole")
+	cmd.Flags().BoolVar(&strict, "strict", false, strictFlagHelp)
+	cmd.Flags().BoolVar(&noStrict, "no-strict", false,
+		"força o clone a não usar o modo estrito, mesmo que a origem use")
 	return cmd
 }
 

@@ -16,6 +16,7 @@ func newImportCmd(env *cmdutil.Env) *cobra.Command {
 	var (
 		from    string
 		isolate bool
+		strict  bool
 	)
 
 	cmd := &cobra.Command{
@@ -62,6 +63,15 @@ func newImportCmd(env *cmdutil.Env) *cobra.Command {
 					fmt.Fprintf(out, "%s\n", l)
 				}
 			}
+			if strict {
+				lines, err := strictLines(env.Store, args[0], true)
+				if err != nil {
+					return err
+				}
+				for _, l := range lines {
+					fmt.Fprintf(out, "%s\n", l)
+				}
+			}
 			fmt.Fprintf(out, "\nabra com: ocp %s\n", args[0])
 			return nil
 		},
@@ -69,11 +79,12 @@ func newImportCmd(env *cmdutil.Env) *cobra.Command {
 	cmd.Flags().StringVar(&from, "from", "",
 		"diretório de origem (padrão: a configuração global do OpenCode)")
 	cmd.Flags().BoolVar(&isolate, "isolate-data", false, dataFlagHelp)
+	cmd.Flags().BoolVar(&strict, "strict", false, strictFlagHelp)
 	return cmd
 }
 
 func newRemoveCmd(env *cmdutil.Env) *cobra.Command {
-	var force bool
+	var force, dryRun bool
 
 	cmd := &cobra.Command{
 		Use:     "rm <perfil>...",
@@ -82,7 +93,9 @@ func newRemoveCmd(env *cmdutil.Env) *cobra.Command {
 		Long: "Apaga o diretório do perfil e o HOME sombra usado para isolá-lo.\n" +
 			"Perfis com dados isolados perdem junto as credenciais, as sessões e o\n" +
 			"histórico — que só existem ali. Pede confirmação, a menos que -f seja\n" +
-			"passado.",
+			"passado.\n\n" +
+			"Use --dry-run para ver o que seria apagado sem apagar nada — é a forma\n" +
+			"de conferir em script, onde não há confirmação interativa.",
 		Args:              cobra.MinimumNArgs(1),
 		ValidArgsFunction: cmdutil.CompleteProfiles(-1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -103,6 +116,14 @@ func newRemoveCmd(env *cmdutil.Env) *cobra.Command {
 			}
 
 			out := cmd.OutOrStdout()
+			if dryRun {
+				fmt.Fprintln(out, "seria apagado:")
+				for _, t := range targets {
+					fmt.Fprintf(out, "  %s\n", t)
+				}
+				fmt.Fprintln(out, "nada foi apagado (--dry-run)")
+				return nil
+			}
 			if !force {
 				fmt.Fprintln(out, "o seguinte será apagado:")
 				for _, t := range targets {
@@ -129,12 +150,14 @@ func newRemoveCmd(env *cmdutil.Env) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVarP(&force, "force", "f", false, "não pedir confirmação")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "mostra o que seria apagado, sem apagar")
 	return cmd
 }
 
 func newClearCmd(env *cmdutil.Env) *cobra.Command {
 	var (
 		force    bool
+		dryRun   bool
 		selected []string
 	)
 
@@ -172,6 +195,16 @@ func newClearCmd(env *cmdutil.Env) *cobra.Command {
 				fmt.Fprintf(out, "nada a remover em %s\n", dir)
 				return nil
 			}
+			if dryRun {
+				fmt.Fprintf(out, "%d %s de %q %s apagad%s:\n", len(doomed),
+					pluralize(len(doomed), "item", "itens"), args[0],
+					pluralize(len(doomed), "seria", "seriam"), pluralize(len(doomed), "o", "os"))
+				for _, e := range doomed {
+					fmt.Fprintf(out, "  %s\n", e.Path)
+				}
+				fmt.Fprintln(out, "nada foi apagado (--dry-run)")
+				return nil
+			}
 			if !force {
 				fmt.Fprintf(out, "%d %s de %q %s apagad%s:\n", len(doomed),
 					pluralize(len(doomed), "item", "itens"), args[0],
@@ -200,6 +233,7 @@ func newClearCmd(env *cmdutil.Env) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVarP(&force, "force", "f", false, "não pedir confirmação")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "mostra o que seria apagado, sem apagar")
 	cmd.Flags().StringSliceVar(&selected, "only", nil,
 		"limita aos tipos indicados: agents, skills, commands, plugins")
 	return cmd

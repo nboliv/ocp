@@ -187,6 +187,7 @@ func TestCommandsOnMissingProfileSuggest(t *testing.T) {
 		{"skills", "nope"},
 		{"plugins", "nope"},
 		{"path", "nope"},
+		{"show", "nope"},
 		{"clone", "nope", "novo"},
 	} {
 		_, err := h.run(args...)

@@ -57,6 +57,8 @@ func newRootCmd(env *cmdutil.Env) *cobra.Command {
 		newClearCmd(env),
 		newCurrentCmd(env),
 		newPathCmd(env),
+		newShowCmd(env),
+		newDoctorCmd(env),
 		newExecCmd(env),
 	)
 	for _, k := range profile.AllKinds {

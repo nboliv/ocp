@@ -13,7 +13,10 @@ import (
 )
 
 func newImportCmd(env *cmdutil.Env) *cobra.Command {
-	var from string
+	var (
+		from    string
+		isolate bool
+	)
 
 	cmd := &cobra.Command{
 		Use:   "import <perfil>",
@@ -21,7 +24,9 @@ func newImportCmd(env *cmdutil.Env) *cobra.Command {
 		Long: "Copia a configuração global do OpenCode (~/.config/opencode, ou o\n" +
 			"diretório indicado por --from) para um novo perfil.\n\n" +
 			"node_modules e .git são ignorados: o OpenCode reinstala as dependências\n" +
-			"dos plugins sozinho, e copiá-las custa vários MB por perfil.",
+			"dos plugins sozinho, e copiá-las custa vários MB por perfil.\n\n" +
+			"Com --isolate-data o perfil também ganha credenciais, sessões e histórico\n" +
+			"próprios, herdando o login que já está no home real.",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -41,12 +46,29 @@ func newImportCmd(env *cmdutil.Env) *cobra.Command {
 			if len(skipped) > 0 {
 				fmt.Fprintf(out, "ignorado: %s\n", strings.Join(skipped, ", "))
 			}
+
+			if isolate {
+				// Importar é copiar o que já existe: as credenciais do home real
+				// vêm junto, senão o perfil importado abriria deslogado.
+				srcData, err := profile.DefaultDataHome()
+				if err != nil {
+					return err
+				}
+				lines, err := isolateData(env.Store, args[0], srcData)
+				if err != nil {
+					return err
+				}
+				for _, l := range lines {
+					fmt.Fprintf(out, "%s\n", l)
+				}
+			}
 			fmt.Fprintf(out, "\nabra com: ocp %s\n", args[0])
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&from, "from", "",
 		"diretório de origem (padrão: a configuração global do OpenCode)")
+	cmd.Flags().BoolVar(&isolate, "isolate-data", false, dataFlagHelp)
 	return cmd
 }
 
@@ -58,25 +80,33 @@ func newRemoveCmd(env *cmdutil.Env) *cobra.Command {
 		Aliases: []string{"remove", "delete"},
 		Short:   "Remove perfis inteiros",
 		Long: "Apaga o diretório do perfil e o HOME sombra usado para isolá-lo.\n" +
-			"Pede confirmação, a menos que -f seja passado.",
+			"Perfis com dados isolados perdem junto as credenciais, as sessões e o\n" +
+			"histórico — que só existem ali. Pede confirmação, a menos que -f seja\n" +
+			"passado.",
 		Args:              cobra.MinimumNArgs(1),
 		ValidArgsFunction: cmdutil.CompleteProfiles(-1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Resolve tudo antes de apagar qualquer coisa.
-			dirs := make([]string, 0, len(args))
+			targets := make([]string, 0, len(args))
 			for _, name := range args {
 				dir, err := env.Store.Resolve(name)
 				if err != nil {
 					return err
 				}
-				dirs = append(dirs, dir)
+				targets = append(targets, dir)
+				// Os dados isolados são o único conteúdo insubstituível de um
+				// perfil, então aparecem na confirmação com todas as letras.
+				if env.Store.DataIsolated(name) {
+					targets = append(targets, env.Store.DataPath(name)+
+						"  (credenciais, sessões e histórico do perfil)")
+				}
 			}
 
 			out := cmd.OutOrStdout()
 			if !force {
-				fmt.Fprintln(out, "os seguintes perfis serão apagados:")
-				for _, dir := range dirs {
-					fmt.Fprintf(out, "  %s\n", dir)
+				fmt.Fprintln(out, "o seguinte será apagado:")
+				for _, t := range targets {
+					fmt.Fprintf(out, "  %s\n", t)
 				}
 				ok, err := confirm(cmd.InOrStdin(), out, "apagar?")
 				if err != nil {

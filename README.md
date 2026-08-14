@@ -41,6 +41,11 @@ $ ocp backend            # abre o opencode isolado no perfil backend
 $ ocp                    # menu interativo
 ```
 
+Por padrão os perfis compartilham a sua conta e o seu histórico: trocar de perfil
+muda a configuração, não o login. Quando você precisa de contas separadas de
+verdade — trabalho e pessoal na mesma máquina —, um perfil pode pedir
+[dados isolados](#dados-isolados-uma-conta-por-perfil).
+
 ## Instalação
 
 Requer **Go 1.22+** (o build usa `CGO_ENABLED=0`, sem dependências de C).
@@ -131,6 +136,8 @@ Na maioria das distribuições Linux o pacote já está instalado.
 | `ocp <perfil> [args...]` | Abre o `opencode` com esse perfil, repassando `args` |
 | `ocp --shared <perfil>` | Abre sem isolamento: soma o perfil à config global |
 | `ocp list` | Lista os perfis disponíveis (`*` marca o último usado) |
+| `ocp show <perfil>` | Mostra caminhos, modo de dados, agente padrão e contagens |
+| `ocp doctor` | Diagnostica a instalação e os perfis |
 | `ocp new <perfil>` | Cria a estrutura de um novo perfil |
 | `ocp import <perfil>` | Cria um perfil a partir da config global do OpenCode |
 | `ocp clone <origem> <novo>` | Copia um perfil inteiro, renomeando o agente principal |
@@ -188,6 +195,52 @@ perfil "backend-v2" clonado de "backend" em /Users/voce/.config/opencode-profile
 O resto do frontmatter (`description`, `mode`, `tools`…) e as demais chaves do
 `opencode.json` são preservados.
 
+O clone também herda o [modo de dados](#dados-isolados-uma-conta-por-perfil) da
+origem — use `--isolate-data` ou `--share-data` para decidir na hora.
+
+### `ocp show`
+
+Reúne em uma tela o que está espalhado pelos outros comandos:
+
+```console
+$ ocp show backend
+perfil         backend  (perfil atual)
+diretório      /Users/voce/.config/opencode-profiles/backend
+HOME sombra    /Users/voce/.config/opencode-profiles/.homes/backend
+dados          compartilhados com o home real (/Users/voce/.local/share)
+agente padrão  backend
+agentes        3
+skills         2
+comandos       1
+plugins        1
+```
+
+### `ocp doctor`
+
+Verifica o que costuma quebrar sem avisar: o `opencode` fora do `PATH`, um
+`opencode.json` inválido, dados isolados sem credencial, diretórios que sobraram
+de perfis apagados na mão e o [diretório de trabalho](#a-brecha-o-diretório-de-trabalho)
+furando o isolamento.
+
+```console
+$ ocp doctor
+ambiente:
+  [ok]    opencode em /opt/homebrew/bin/opencode
+  [ok]    2 perfis em /Users/voce/.config/opencode-profiles
+  [ok]    perfil atual: backend
+  [ok]    diretório de trabalho não alcança o home real
+
+perfis:
+  [ok]    backend — 3 agentes, 2 skills, 1 comando, 1 plugin; dados compartilhados
+  [aviso] pessoal — 1 agente, 0 skills, 0 comandos, 0 plugins; dados isolados, ainda sem credenciais
+          autentique ao abrir: ocp pessoal
+
+diagnóstico: nenhum erro, 1 aviso
+```
+
+Só **erro** reprova (código de saída 1); avisos descrevem situações que podem
+ser intencionais.
+
 ## Estrutura de um perfil
 
 Os perfis ficam em `$OCP_PROFILES_DIR` (padrão `~/.config/opencode-profiles/`):
@@ -197,6 +250,10 @@ Os perfis ficam em `$OCP_PROFILES_DIR` (padrão `~/.config/opencode-profiles/`):
 ├── .current                     # último perfil usado (gerenciado pelo ocp)
 ├── .homes/                      # HOMEs sombra (só symlinks, gerado pelo ocp)
 │   └── backend/
+├── .data/                       # dados dos perfis com --isolate-data
+│   └── pessoal/
+│       └── opencode/
+│           └── auth.json        # a conta desse perfil, só dele
 ├── backend/
 │   ├── opencode.json
 │   ├── agent/
@@ -303,11 +360,64 @@ normalmente — mas troca exatamente as três raízes de onde vem o vazamento:
 Dados, cache e estado continuam apontando para os diretórios reais via
 `XDG_DATA_HOME`, `XDG_CACHE_HOME` e `XDG_STATE_HOME` — ou seja, **autenticação,
 sessões e o banco do OpenCode são compartilhados** entre todos os perfis. Você
-não precisa logar de novo a cada perfil.
+não precisa logar de novo a cada perfil. Quem quiser separar também isso pede
+[dados isolados](#dados-isolados-uma-conta-por-perfil).
 
 O HOME sombra é remontado a cada execução (links novos entram, obsoletos saem),
 então ele nunca fica dessincronizado do seu home real. Ele contém **apenas
 symlinks**: apagá-lo não toca em nada de verdade.
+
+### Dados isolados: uma conta por perfil
+
+O padrão é compartilhar: trocar de perfil muda os agentes, as skills e os
+plugins — não a sua conta nem o que você já conversou. Para os casos em que isso
+não basta (uma conta do trabalho e uma pessoal na mesma máquina, por exemplo),
+um perfil pode pedir dados próprios:
+
+```bash
+ocp new pessoal --isolate-data      # perfil novo, conta nova
+ocp import trabalho --isolate-data  # importa a config global e herda o login atual
+ocp clone trabalho experimento      # o clone herda o modo da origem
+```
+
+O perfil ganha um `XDG_DATA_HOME` só dele em `$OCP_PROFILES_DIR/.data/<perfil>`,
+e com ele credenciais, sessões, histórico e banco separados:
+
+```console
+$ ocp exec pessoal -- opencode auth list
+┌  Credentials ~/.config/opencode-profiles/.data/pessoal/opencode/auth.json
+└  0 credentials
+
+$ ocp exec backend -- opencode auth list
+┌  Credentials ~/.local/share/opencode/auth.json
+└  1 credentials
+```
+
+O que muda em cada modo:
+
+| | Compartilhado (padrão) | Isolado (`--isolate-data`) |
+| --- | --- | --- |
+| Conta / `auth.json` | a mesma de sempre | só do perfil |
+| Sessões e histórico | comuns a todos os perfis | só do perfil |
+| Agentes, skills, plugins | já isolados pelo HOME sombra | idem |
+| Custo | nenhum | novo login, histórico separado e downloads refeitos |
+
+`import` e `clone` copiam as credenciais da origem (só `auth.json` e
+`account.json` — nunca o histórico) para o perfil não nascer deslogado. Nada é
+sobrescrito: um perfil que já tem credencial fica com a dele.
+
+Para desligar, apague o arquivo `.ocp-data` de dentro do perfil (ou clone com
+`--share-data`). Os dados continuam em `.data/<perfil>`, esperando. Já o
+`ocp rm` apaga tudo — e avisa disso na confirmação, porque é o único conteúdo
+insubstituível de um perfil:
+
+```console
+$ ocp rm pessoal
+o seguinte será apagado:
+  /Users/voce/.config/opencode-profiles/pessoal
+  /Users/voce/.config/opencode-profiles/.data/pessoal  (credenciais, sessões e histórico do perfil)
+apagar? [s/N]:
+```
 
 ### O resultado
 
@@ -480,7 +590,12 @@ deploy
 | `OCP_SHARED_HOME` | — | Se definida, desliga o isolamento (igual a `--shared`) |
 | `OCP_NO_CWD_WARNING` | — | Se definida, silencia o aviso de [diretório de trabalho](#a-brecha-o-diretório-de-trabalho) |
 | `HOME`, `XDG_CONFIG_HOME` | — | Redefinidas **pelo** `ocp` no modo isolado |
+| `XDG_DATA_HOME` | — | Redefinida **pelo** `ocp` só em perfis com [dados isolados](#dados-isolados-uma-conta-por-perfil) |
 | `OPENCODE_CONFIG_DIR` | — | Definida **pelo** `ocp` apenas no modo `--shared` |
+| `OPENCODE_PROFILE` | — | Definida **pelo** `ocp` com o nome do perfil em execução |
+
+O OpenCode não lê `OPENCODE_PROFILE`: ela existe para que plugins, statusline e
+o prompt do shell saibam em qual perfil estão. Ela é definida nos dois modos.
 
 ## Desenvolvimento
 

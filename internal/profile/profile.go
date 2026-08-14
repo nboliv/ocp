@@ -20,6 +20,9 @@ const (
 	// EnvConfigDir é a variável lida pelo próprio OpenCode para descobrir
 	// onde estão agent/, skills/, plugin/ e opencode.json.
 	EnvConfigDir = "OPENCODE_CONFIG_DIR"
+	// EnvProfile carrega o nome do perfil em execução. O OpenCode não a lê: ela
+	// existe para plugins, statusline e prompt de shell saberem onde estão.
+	EnvProfile = "OPENCODE_PROFILE"
 
 	// AgentDir, SkillsDir, CommandDir e PluginDir são os subdiretórios criados
 	// pelo "ocp new". O OpenCode também lê as variantes singular/plural de cada
@@ -274,7 +277,7 @@ func (s *Store) Clone(src, dst string) (string, error) {
 		os.RemoveAll(dstDir)
 		return "", err
 	}
-	if err := setDefaultAgent(filepath.Join(dstDir, ConfigFile), dst); err != nil {
+	if err := setDefaultAgent(dstDir, dst); err != nil {
 		os.RemoveAll(dstDir)
 		return "", err
 	}
@@ -314,23 +317,36 @@ func renameAgent(profileDir, src, dst string) error {
 	return os.WriteFile(newPath, updated, info.Mode().Perm())
 }
 
-// setDefaultAgent atualiza "default_agent" no opencode.json. Arquivo
-// inexistente é ignorado; JSON inválido vira erro explícito.
-func setDefaultAgent(configPath, agent string) error {
+// LoadConfig lê o opencode.json de um perfil. Um perfil sem esse arquivo
+// devolve (nil, nil) — é um estado válido, o OpenCode tem seus padrões. JSON
+// inválido vira erro explícito, porque aí o perfil não abre.
+func LoadConfig(profileDir string) (map[string]any, error) {
+	configPath := filepath.Join(profileDir, ConfigFile)
 	data, err := os.ReadFile(configPath)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil
+			return nil, nil
 		}
-		return err
+		return nil, err
 	}
 	var cfg map[string]any
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return fmt.Errorf("%s não é um JSON válido: %w", configPath, err)
+		return nil, fmt.Errorf("%s não é um JSON válido: %w", configPath, err)
 	}
 	if cfg == nil {
 		cfg = map[string]any{}
 	}
+	return cfg, nil
+}
+
+// setDefaultAgent atualiza "default_agent" no opencode.json do perfil. Arquivo
+// inexistente é ignorado; JSON inválido vira erro explícito.
+func setDefaultAgent(profileDir, agent string) error {
+	cfg, err := LoadConfig(profileDir)
+	if err != nil || cfg == nil {
+		return err
+	}
+	configPath := filepath.Join(profileDir, ConfigFile)
 	cfg["default_agent"] = agent
 
 	out, err := json.MarshalIndent(cfg, "", "  ")
@@ -360,10 +376,40 @@ func (s *Store) Delete(name string) (string, error) {
 	if err := os.RemoveAll(s.HomePath(name)); err != nil {
 		return "", fmt.Errorf("não foi possível remover o HOME sombra: %w", err)
 	}
+	// Já os dados isolados são dados de verdade — credenciais, sessões e banco
+	// que só existem aqui. Quem chama tem que ter avisado antes.
+	if err := os.RemoveAll(s.DataPath(name)); err != nil {
+		return "", fmt.Errorf("não foi possível remover os dados do perfil: %w", err)
+	}
 	if current, _ := s.Current(); current == name {
 		os.Remove(filepath.Join(s.Root, currentFile))
 	}
 	return dir, nil
+}
+
+// Orphans devolve os diretórios internos — HOME sombra e dados — que sobraram
+// de perfis que não existem mais. Eles aparecem quando alguém apaga um perfil
+// fora do ocp, com um "rm -rf" no diretório. Os de dados são os que importam:
+// guardam credenciais e não são regeneráveis.
+func (s *Store) Orphans() ([]string, error) {
+	var out []string
+	for _, sub := range []string{homesDir, dataDir} {
+		dir := filepath.Join(s.Root, sub)
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return nil, fmt.Errorf("não foi possível ler %s: %w", dir, err)
+		}
+		for _, e := range entries {
+			if e.IsDir() && !s.Exists(e.Name()) {
+				out = append(out, filepath.Join(dir, e.Name()))
+			}
+		}
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 // importSkip são artefatos que o OpenCode regenera sozinho e que não fazem
@@ -436,7 +482,10 @@ func (s *Store) Import(name, srcDir string) (string, []string, error) {
 		if e.IsDir() {
 			err = copyDir(src, dst)
 		} else {
-			err = copyFile(src, dst, e)
+			var info fs.FileInfo
+			if info, err = e.Info(); err == nil {
+				err = copyFile(src, dst, info.Mode().Perm())
+			}
 		}
 		if err != nil {
 			os.RemoveAll(dstDir)
@@ -540,7 +589,11 @@ func copyDir(src, dst string) error {
 			}
 			return os.Symlink(link, target)
 		case d.Type().IsRegular():
-			return copyFile(path, target, d)
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			return copyFile(path, target, info.Mode().Perm())
 		default:
 			// Sockets, pipes e afins não fazem sentido em um perfil.
 			return nil
@@ -548,11 +601,10 @@ func copyDir(src, dst string) error {
 	})
 }
 
-func copyFile(src, dst string, d fs.DirEntry) error {
-	info, err := d.Info()
-	if err != nil {
-		return err
-	}
+// copyFile copia src para dst criando o destino com mode. A permissão é
+// explícita porque nem todo chamador vem de um WalkDir: SeedCredentials precisa
+// preservar o 0600 do auth.json.
+func copyFile(src, dst string, mode fs.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
@@ -562,7 +614,7 @@ func copyFile(src, dst string, d fs.DirEntry) error {
 	}
 	defer in.Close()
 
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, info.Mode().Perm())
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
 	if err != nil {
 		return err
 	}

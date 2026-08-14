@@ -40,10 +40,15 @@ func newListCmd(env *cmdutil.Env) *cobra.Command {
 }
 
 func newNewCmd(env *cmdutil.Env) *cobra.Command {
-	return &cobra.Command{
-		Use:               "new <perfil>",
-		Short:             "Cria a estrutura de um novo perfil",
-		Long:              "Cria <perfil> com opencode.json, agent/<perfil>.md, skills/, command/ e plugin/.",
+	var isolate bool
+
+	cmd := &cobra.Command{
+		Use:   "new <perfil>",
+		Short: "Cria a estrutura de um novo perfil",
+		Long: "Cria <perfil> com opencode.json, agent/<perfil>.md, skills/, command/ e plugin/.\n\n" +
+			"Por padrão o perfil compartilha credenciais, sessões e histórico com o\n" +
+			"home real: trocar de perfil muda os agentes e as skills, não a conta.\n" +
+			"Use --isolate-data para dar ao perfil uma conta e um histórico próprios.",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -58,30 +63,80 @@ func newNewCmd(env *cmdutil.Env) *cobra.Command {
 			fmt.Fprintf(out, "  %s/%s/\n", dir, profile.SkillsDir)
 			fmt.Fprintf(out, "  %s/%s/\n", dir, profile.CommandDir)
 			fmt.Fprintf(out, "  %s/%s/\n", dir, profile.PluginDir)
+
+			if isolate {
+				// Perfil novo nasce vazio: não há de onde herdar credencial.
+				lines, err := isolateData(env.Store, args[0], "")
+				if err != nil {
+					return err
+				}
+				for _, l := range lines {
+					fmt.Fprintf(out, "  %s\n", l)
+				}
+			}
 			fmt.Fprintf(out, "\nabra com: ocp %s\n", args[0])
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&isolate, "isolate-data", false, dataFlagHelp)
+	return cmd
 }
 
 func newCloneCmd(env *cmdutil.Env) *cobra.Command {
-	return &cobra.Command{
+	var isolate, share bool
+
+	cmd := &cobra.Command{
 		Use:   "clone <origem> <novo>",
 		Short: "Copia um perfil inteiro para um novo nome",
 		Long: "Copia <origem> para <novo>, renomeia agent/<origem>.md para\n" +
 			"agent/<novo>.md, atualiza o \"name:\" do frontmatter e o\n" +
-			"\"default_agent\" do opencode.json.",
+			"\"default_agent\" do opencode.json.\n\n" +
+			"O clone herda o modo de dados da origem: clonar um perfil isolado dá um\n" +
+			"perfil isolado, com as credenciais da origem copiadas mas sem o\n" +
+			"histórico dela. Use --isolate-data ou --share-data para decidir na hora.",
 		Args:              cobra.ExactArgs(2),
 		ValidArgsFunction: cmdutil.CompleteProfiles(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			dir, err := env.Store.Clone(args[0], args[1])
+			if isolate && share {
+				return fmt.Errorf("--isolate-data e --share-data se contradizem")
+			}
+			src, dst := args[0], args[1]
+
+			dir, err := env.Store.Clone(src, dst)
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "perfil %q clonado de %q em %s\n", args[1], args[0], dir)
+			out := cmd.OutOrStdout()
+			fmt.Fprintf(out, "perfil %q clonado de %q em %s\n", dst, src, dir)
+
+			// O marcador de isolamento viaja na cópia, então o clone de um
+			// perfil isolado já chega aqui isolado.
+			switch {
+			case share:
+				if err := env.Store.SetDataIsolated(dst, false); err != nil {
+					return err
+				}
+				fmt.Fprintf(out, "  dados compartilhados com o home real\n")
+			case isolate || env.Store.DataIsolated(dst):
+				srcData, err := credentialSource(env.Store, src)
+				if err != nil {
+					return err
+				}
+				lines, err := isolateData(env.Store, dst, srcData)
+				if err != nil {
+					return err
+				}
+				for _, l := range lines {
+					fmt.Fprintf(out, "  %s\n", l)
+				}
+			}
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&isolate, "isolate-data", false, dataFlagHelp)
+	cmd.Flags().BoolVar(&share, "share-data", false,
+		"força o clone a compartilhar os dados, mesmo que a origem os isole")
+	return cmd
 }
 
 func newCurrentCmd(env *cmdutil.Env) *cobra.Command {

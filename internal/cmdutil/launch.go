@@ -24,9 +24,26 @@ const EnvNoCwdWarning = "OCP_NO_CWD_WARNING"
 // modo compartilhado apenas define OPENCODE_CONFIG_DIR, o que soma o perfil à
 // configuração global em vez de substituí-la.
 func LaunchEnv(store *profile.Store, name, profileDir string, shared bool) ([]string, error) {
-	base := os.Environ()
+	// OPENCODE_PROFILE não muda nada no OpenCode: serve para o próprio perfil se
+	// identificar em plugins, statusline e no prompt do shell.
+	base := WithEnv(os.Environ(), profile.EnvProfile, name)
+
+	// O isolamento de dados é ortogonal ao do HOME: vale nos dois modos, porque
+	// quem marcou o perfil quer a conta separada de qualquer jeito.
+	dataHome := ""
+	if store.DataIsolated(name) {
+		dataHome = store.DataPath(name)
+		if err := os.MkdirAll(dataHome, 0o700); err != nil {
+			return nil, fmt.Errorf("não foi possível criar o diretório de dados do perfil: %w", err)
+		}
+	}
+
 	if shared {
-		return WithEnv(base, profile.EnvConfigDir, profileDir), nil
+		base = WithEnv(base, profile.EnvConfigDir, profileDir)
+		if dataHome != "" {
+			base = WithEnv(base, "XDG_DATA_HOME", dataHome)
+		}
+		return base, nil
 	}
 
 	realHome, err := os.UserHomeDir()
@@ -40,7 +57,7 @@ func LaunchEnv(store *profile.Store, name, profileDir string, shared bool) ([]st
 	// OPENCODE_CONFIG_DIR fica de fora de propósito: dentro do sandbox o perfil
 	// já *é* ~/.config/opencode, e defini-la de novo faria o OpenCode carregar o
 	// mesmo diretório duas vezes.
-	return home.Env(base, realHome), nil
+	return home.Env(base, realHome, dataHome), nil
 }
 
 // WarnCwdLeak avisa em w quando o diretório de trabalho faz o OpenCode varrer o

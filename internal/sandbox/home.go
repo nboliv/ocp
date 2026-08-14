@@ -19,7 +19,9 @@
 //
 // Os diretórios de dados, cache e estado continuam apontando para os reais via
 // XDG_DATA_HOME/XDG_CACHE_HOME/XDG_STATE_HOME, então autenticação, sessões e o
-// banco do OpenCode são compartilhados entre os perfis.
+// banco do OpenCode são compartilhados entre os perfis. Quem quiser separar
+// também isso pede um XDG_DATA_HOME próprio em Env — ver o isolamento de dados
+// no pacote profile.
 package sandbox
 
 import (
@@ -176,7 +178,11 @@ func replaceSymlink(link, target string) error {
 
 // Env devolve base com as variáveis ajustadas para rodar dentro do sandbox.
 // realHome é usado para manter dados, cache e estado nos diretórios reais.
-func (h *Home) Env(base []string, realHome string) []string {
+//
+// dataHome, quando não vazio, aponta o XDG_DATA_HOME para um diretório próprio
+// do perfil: é o que separa credenciais, sessões e banco entre perfis. Vazio
+// (o padrão) mantém tudo isso compartilhado com o home real.
+func (h *Home) Env(base []string, realHome, dataHome string) []string {
 	env := base
 	env = withEnv(env, "HOME", h.Dir)
 	env = withEnv(env, "XDG_CONFIG_HOME", h.ConfigDir)
@@ -193,6 +199,13 @@ func (h *Home) Env(base []string, realHome string) []string {
 			value = xdg.fallback
 		}
 		env = withEnv(env, xdg.key, value)
+	}
+
+	// O isolamento de dados vem depois e vence até um XDG_DATA_HOME herdado —
+	// pelo mesmo motivo do XDG_CONFIG_HOME: herdar o do ambiente devolveria o
+	// perfil para os dados de onde ele deveria estar saindo.
+	if dataHome != "" {
+		env = withEnv(env, "XDG_DATA_HOME", dataHome)
 	}
 	return env
 }

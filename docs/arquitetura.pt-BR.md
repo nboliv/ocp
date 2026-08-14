@@ -1,5 +1,12 @@
 # Melhorias de arquitetura do ocp
 
+> **Note (English):** this is a design-history document, kept in Portuguese. It
+> records the architectural review that shaped the current package layout and
+> why each change was made. It is not a user guide — see
+> [README.md](../README.md) for that. Some file paths cited below predate the
+> refactor (`cmd/ocp/*.go`, `internal/cmdutil`) and now live in `internal/cli`.
+
+
 Análise do código em `cmd/ocp`, `internal/profile`, `internal/cmdutil` e
 `internal/sandbox` (~4.200 linhas de produção, ~4.400 de teste), com foco em
 **extensibilidade**, **modularidade**, **reutilização** e **manutenibilidade**.

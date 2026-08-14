@@ -141,8 +141,20 @@ func TestRemoveOnEmptyProfile(t *testing.T) {
 	if err == nil {
 		t.Fatal("esperava erro")
 	}
-	if !strings.Contains(err.Error(), "nenhum plugin") {
-		t.Errorf("erro = %q", err.Error())
+	// O domínio devolve os dados, não a frase: quem sabe dizer "nenhum plugin"
+	// em português é a CLI (ver cmd/ocp/text.go).
+	var missing *EntriesNotFoundError
+	if !errors.As(err, &missing) {
+		t.Fatalf("erro = %T (%v), quer *EntriesNotFoundError", err, err)
+	}
+	if missing.Kind != KindPlugin {
+		t.Errorf("Kind = %q, quer %q", missing.Kind, KindPlugin)
+	}
+	if len(missing.Missing) != 1 || missing.Missing[0] != "qualquer" {
+		t.Errorf("Missing = %v", missing.Missing)
+	}
+	if len(missing.Available) != 0 {
+		t.Errorf("Available = %v, quer vazio", missing.Available)
 	}
 }
 

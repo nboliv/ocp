@@ -657,13 +657,42 @@ O que foi feito:
 As saídas de `rm`/`clear` (dry-run, confirmação, cancelamento) foram conferidas
 byte a byte contra as anteriores.
 
-**Etapa 3 — extensibilidade (~1–2 dias)**
-P1 (tabela de `Kind`), P4 (opções de criação), P9 (registro do doctor).
+**Etapa 3 — extensibilidade (~1–2 dias) — ✅ concluída**
+P1 (tabela de `Kind`), P4 (opções de criação), P9 (registro do doctor), com P6
+(erros de domínio) puxado para junto do P1 — montar a tabela sem antes tirar o
+português do domínio duplicaria os rótulos.
 
-**Etapa 4 — camadas (~1–2 dias, opcional)**
-P6 (erros de domínio + texto em uma camada), P7 (view/render), P11 (seams),
-P10 (redesenho de pacotes).
+O que foi feito:
 
-A ordem importa: P1 depende de P6 para tirar o pt-BR do domínio sem duplicar, e
-P4 fica trivial depois de P2. P10 deve ser o último — é o que mais mexe em
-imports, e faz mais sentido quando as fronteiras já estiverem no lugar certo.
+- `kindSpecs` é a tabela única: `AllKinds`, `ParseKind`, `Dirs`, `PrimaryDir` e
+  `CLIName` derivam dela, e `scanEntry` resolve o que é comum (entradas
+  ocultas, symlink para diretório) e delega ao `scanner` do tipo
+  (`scanMarkdown`, `scanSkill`, `scanPlugin`). Os cinco `switch k` sumiram,
+  junto com o mapa `kindUse` da CLI.
+- `EntriesNotFoundError{Kind, Missing, Available}` substitui a frase montada
+  dentro de `Remove`. O `Error()` do domínio é neutro; `cmd/ocp/text.go`
+  concentra os rótulos, a concordância (`agree`, `none`, `the`, `n`) e o
+  `describe` que transforma o erro em mensagem. `Kind.Label()` e `Kind.Suffix()`
+  deixaram de existir.
+- `profileOpts` com `validate`/`apply`/`addProfileOptsFlags`: `new`, `import` e
+  `clone` terminam pelo mesmo caminho, e a validação das flags contraditórias
+  passou a valer para os três — antes só o clone a tinha.
+- `checkCtx` + `diagnostics`: o doctor descobre o ambiente uma vez (fim das
+  três chamadas a `os.Getwd`) e itera uma lista de checagens. `sandbox.LinkTarget`
+  recebeu o conhecimento do layout do HOME sombra, que estava no `cmd`.
+- A lista de diretórios impressa por `ocp new` passou a sair de `AllKinds` —
+  era o último ponto que precisaria ser editado à mão ao acrescentar um tipo.
+
+**Verificação da promessa do P1:** acrescentei um `KindMCP` temporário (uma
+entrada em `kindSpecs`) e, sem tocar em mais nada, ganhei `ocp mcps`,
+`ocp mcps rm`, `--only mcps`, a contagem no `show` e o diretório criado pelo
+`new`. As mensagens saíram com o identificador do tipo, porque `kindTexts` não
+tinha a linha dele — que é exatamente o comportamento documentado. O
+experimento foi revertido.
+
+**Etapa 4 — camadas (~1 dia, opcional)** — resta P7 (view/render), P11 (seams)
+e P10 (redesenho de pacotes). P6 saiu daqui: foi feito junto com o P1.
+
+P10 deve ser o último — é o que mais mexe em imports, e faz mais sentido agora
+que as fronteiras estão no lugar. P11 ficou menor do que era: o doctor já não
+chama `os.Getwd`, e sobraram os do `bind` e do `WarnCwdLeak`.

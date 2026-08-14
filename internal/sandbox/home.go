@@ -55,6 +55,14 @@ var Isolated = []string{".config", ".opencode", ".claude", ".agents"}
 // o HOME sombra escreve no perfil, e não no home real.
 const AgentsDir = ".agents"
 
+// O caminho que o sandbox substitui: <sombra>/.config/opencode aponta para o
+// perfil. São constantes porque Build os escreve e LinkTarget os lê — quem
+// pergunta de fora não precisa conhecer o layout.
+const (
+	configDirName = ".config"
+	opencodeDir   = "opencode"
+)
+
 // Home é um HOME sintético montado para um perfil.
 type Home struct {
 	// Dir é o HOME sombra.
@@ -91,23 +99,23 @@ func Build(dir, realHome, profileDir string) (*Home, error) {
 	// Nível 1: espelha $HOME, menos as entradas isoladas. .config e .agents
 	// entram em keep porque são montados logo abaixo — sem isso a poda os
 	// removeria a cada execução, só para recriá-los.
-	keep := map[string]bool{".config": true, AgentsDir: true}
+	keep := map[string]bool{configDirName: true, AgentsDir: true}
 	if err := mirror(realHome, dir, isolated, keep); err != nil {
 		return nil, err
 	}
 
 	// Nível 2: espelha ~/.config, menos opencode (que vira o perfil).
-	configDir := filepath.Join(dir, ".config")
+	configDir := filepath.Join(dir, configDirName)
 	if err := os.MkdirAll(configDir, privatePerm); err != nil {
 		return nil, err
 	}
-	realConfig := filepath.Join(realHome, ".config")
-	if err := mirror(realConfig, configDir, map[string]bool{"opencode": true}, nil); err != nil {
+	realConfig := filepath.Join(realHome, configDirName)
+	if err := mirror(realConfig, configDir, map[string]bool{opencodeDir: true}, nil); err != nil {
 		return nil, err
 	}
 
 	// E finalmente o perfil no lugar da configuração global.
-	link := filepath.Join(configDir, "opencode")
+	link := filepath.Join(configDir, opencodeDir)
 	if err := replaceSymlink(link, profileDir); err != nil {
 		return nil, err
 	}
@@ -124,6 +132,20 @@ func Build(dir, realHome, profileDir string) (*Home, error) {
 	}
 
 	return &Home{Dir: dir, ConfigDir: configDir, Profile: profileDir, AgentsDir: agents}, nil
+}
+
+// LinkTarget devolve o perfil para o qual um HOME sombra aponta, ou "" quando
+// ele ainda não foi montado — o que é normal: o sombra nasce no primeiro
+// launch e é remontado a cada um.
+//
+// Existe para que o "ocp doctor" possa conferir se o sombra aponta para onde
+// deveria sem precisar saber como ele é montado por dentro.
+func LinkTarget(shadowHome string) string {
+	target, err := os.Readlink(filepath.Join(shadowHome, configDirName, opencodeDir))
+	if err != nil {
+		return ""
+	}
+	return target
 }
 
 // mirror garante que dst contenha um symlink para cada entrada de src que não

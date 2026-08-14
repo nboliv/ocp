@@ -12,9 +12,8 @@ import (
 
 func newImportCmd(env *cmdutil.Env) *cobra.Command {
 	var (
-		from    string
-		isolate bool
-		strict  bool
+		from string
+		opts profileOpts
 	)
 
 	cmd := &cobra.Command{
@@ -29,6 +28,9 @@ func newImportCmd(env *cmdutil.Env) *cobra.Command {
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := opts.validate(); err != nil {
+				return err
+			}
 			src := from
 			if src == "" {
 				var err error
@@ -46,38 +48,25 @@ func newImportCmd(env *cmdutil.Env) *cobra.Command {
 				fmt.Fprintf(out, "ignorado: %s\n", strings.Join(skipped, ", "))
 			}
 
-			if isolate {
-				// Importar é copiar o que já existe: as credenciais do home real
-				// vêm junto, senão o perfil importado abriria deslogado.
-				srcData, err := profile.DefaultDataHome()
-				if err != nil {
-					return err
-				}
-				lines, err := isolateData(env.Store, args[0], srcData)
-				if err != nil {
-					return err
-				}
-				for _, l := range lines {
-					fmt.Fprintf(out, "%s\n", l)
-				}
+			// Importar é copiar o que já existe: as credenciais do home real
+			// vêm junto, senão o perfil importado abriria deslogado.
+			srcData, err := profile.DefaultDataHome()
+			if err != nil {
+				return err
 			}
-			if strict {
-				lines, err := strictLines(env.Store, args[0], true)
-				if err != nil {
-					return err
-				}
-				for _, l := range lines {
-					fmt.Fprintf(out, "%s\n", l)
-				}
+			lines, err := opts.apply(env.Store, args[0], srcData)
+			if err != nil {
+				return err
 			}
+			printLines(out, "", lines)
+
 			fmt.Fprintf(out, "\nabra com: ocp %s\n", args[0])
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&from, "from", "",
 		"diretório de origem (padrão: a configuração global do OpenCode)")
-	cmd.Flags().BoolVar(&isolate, "isolate-data", false, dataFlagHelp)
-	cmd.Flags().BoolVar(&strict, "strict", false, strictFlagHelp)
+	addProfileOptsFlags(cmd, &opts, false)
 	return cmd
 }
 

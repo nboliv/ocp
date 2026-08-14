@@ -82,8 +82,7 @@ func newShowCmd(env *cmdutil.Env) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				_, plural := k.Label()
-				row(plural, fmt.Sprintf("%d", len(entries)))
+				row(textFor(k).plural, fmt.Sprintf("%d", len(entries)))
 			}
 			return w.Flush()
 		},

@@ -10,6 +10,59 @@ import (
 	"github.com/nboliv/ocp/internal/profile"
 )
 
+// Com o ambiente vindo do checkCtx, cada checagem roda sozinha: dá para
+// descrever o diretório de trabalho e o home em vez de mudar os do processo de
+// teste, que é global e não sobrevive a testes em paralelo.
+func TestChecagensRodamIsoladas(t *testing.T) {
+	h := newHarness(t)
+	h.seed("backend")
+
+	t.Run("cwd dentro do home sem repositório vaza", func(t *testing.T) {
+		home := t.TempDir()
+		// O opencode subiria daqui até o home e o trataria como projeto.
+		if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		dentro := filepath.Join(home, "sem-repo")
+		if err := os.MkdirAll(dentro, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		r := &report{}
+		checkCwd(&checkCtx{Store: h.store, Cwd: dentro, RealHome: home}, r)
+		if r.warns != 1 {
+			t.Fatalf("avisos = %d, quer 1: %+v", r.warns, r.checks)
+		}
+		if !strings.Contains(r.checks[0].Message, "raiz do projeto") {
+			t.Errorf("aviso = %q", r.checks[0].Message)
+		}
+	})
+
+	t.Run("cwd fora do home não vaza", func(t *testing.T) {
+		r := &report{}
+		checkCwd(&checkCtx{Store: h.store, Cwd: t.TempDir(), RealHome: t.TempDir()}, r)
+		if r.warns != 0 || r.fails != 0 {
+			t.Errorf("checagem reclamou de um cwd fora do home: %+v", r.checks)
+		}
+	})
+
+	t.Run("sem cwd a checagem não roda", func(t *testing.T) {
+		r := &report{}
+		checkCwd(&checkCtx{Store: h.store}, r)
+		if len(r.checks) != 0 {
+			t.Errorf("checagem opinou sem saber onde está: %+v", r.checks)
+		}
+	})
+
+	t.Run("checkRoot publica os perfis para as seguintes", func(t *testing.T) {
+		c := &checkCtx{Store: h.store}
+		checkRoot(c, &report{})
+		if len(c.Names) != 1 || c.Names[0] != "backend" {
+			t.Errorf("Names = %v", c.Names)
+		}
+	})
+}
+
 func TestDoctorInstalacaoSa(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)

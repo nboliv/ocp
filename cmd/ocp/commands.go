@@ -68,7 +68,7 @@ func newListCmd(env *cmdutil.Env) *cobra.Command {
 }
 
 func newNewCmd(env *cmdutil.Env) *cobra.Command {
-	var isolate, strict bool
+	var opts profileOpts
 
 	cmd := &cobra.Command{
 		Use:   "new <perfil>",
@@ -80,6 +80,9 @@ func newNewCmd(env *cmdutil.Env) *cobra.Command {
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := opts.validate(); err != nil {
+				return err
+			}
 			dir, err := env.Store.Create(args[0])
 			if err != nil {
 				return err
@@ -88,40 +91,33 @@ func newNewCmd(env *cmdutil.Env) *cobra.Command {
 			fmt.Fprintf(out, "perfil %q criado em %s\n", args[0], dir)
 			fmt.Fprintf(out, "  %s/%s\n", dir, profile.ConfigFile)
 			fmt.Fprintf(out, "  %s/%s/%s.md\n", dir, profile.AgentDir, args[0])
-			fmt.Fprintf(out, "  %s/%s/\n", dir, profile.SkillsDir)
-			fmt.Fprintf(out, "  %s/%s/\n", dir, profile.CommandDir)
-			fmt.Fprintf(out, "  %s/%s/\n", dir, profile.PluginDir)
+			// Os diretórios saem de AllKinds, e não de uma lista aqui: quem
+			// cria é o Create, e as duas listas divergiriam. O agente já
+			// apareceu acima, com o arquivo dentro dele.
+			for _, k := range profile.AllKinds {
+				if k == profile.KindAgent {
+					continue
+				}
+				fmt.Fprintf(out, "  %s/%s/\n", dir, k.PrimaryDir())
+			}
 
-			if isolate {
-				// Perfil novo nasce vazio: não há de onde herdar credencial.
-				lines, err := isolateData(env.Store, args[0], "")
-				if err != nil {
-					return err
-				}
-				for _, l := range lines {
-					fmt.Fprintf(out, "  %s\n", l)
-				}
+			// Perfil novo nasce vazio: não há de onde herdar credencial.
+			lines, err := opts.apply(env.Store, args[0], "")
+			if err != nil {
+				return err
 			}
-			if strict {
-				lines, err := strictLines(env.Store, args[0], true)
-				if err != nil {
-					return err
-				}
-				for _, l := range lines {
-					fmt.Fprintf(out, "  %s\n", l)
-				}
-			}
+			printLines(out, "  ", lines)
+
 			fmt.Fprintf(out, "\nabra com: ocp %s\n", args[0])
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&isolate, "isolate-data", false, dataFlagHelp)
-	cmd.Flags().BoolVar(&strict, "strict", false, strictFlagHelp)
+	addProfileOptsFlags(cmd, &opts, false)
 	return cmd
 }
 
 func newCloneCmd(env *cmdutil.Env) *cobra.Command {
-	var isolate, share, strict, noStrict bool
+	var opts profileOpts
 
 	cmd := &cobra.Command{
 		Use:   "clone <origem> <novo>",
@@ -135,11 +131,8 @@ func newCloneCmd(env *cmdutil.Env) *cobra.Command {
 		Args:              cobra.ExactArgs(2),
 		ValidArgsFunction: cmdutil.CompleteProfiles(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if isolate && share {
-				return fmt.Errorf("--isolate-data e --share-data se contradizem")
-			}
-			if strict && noStrict {
-				return fmt.Errorf("--strict e --no-strict se contradizem")
+			if err := opts.validate(); err != nil {
+				return err
 			}
 			src, dst := args[0], args[1]
 
@@ -150,51 +143,22 @@ func newCloneCmd(env *cmdutil.Env) *cobra.Command {
 			out := cmd.OutOrStdout()
 			fmt.Fprintf(out, "perfil %q clonado de %q em %s\n", dst, src, dir)
 
-			// O marcador de isolamento viaja na cópia, então o clone de um
-			// perfil isolado já chega aqui isolado.
-			switch {
-			case share:
-				if err := env.Store.SetDataIsolated(dst, false); err != nil {
-					return err
-				}
-				fmt.Fprintf(out, "  dados compartilhados com o home real\n")
-			case isolate || env.Store.DataIsolated(dst):
-				srcData, err := credentialSource(env.Store, src)
-				if err != nil {
-					return err
-				}
-				lines, err := isolateData(env.Store, dst, srcData)
-				if err != nil {
-					return err
-				}
-				for _, l := range lines {
-					fmt.Fprintf(out, "  %s\n", l)
-				}
+			// Os marcadores viajam na cópia, então o clone de um perfil isolado
+			// ou estrito já chega aqui assim. As flags existem para decidir
+			// diferente da origem.
+			srcData, err := credentialSource(env.Store, src)
+			if err != nil {
+				return err
 			}
-
-			// O marcador de modo estrito também viaja na cópia; as flags só
-			// existem para decidir diferente da origem.
-			if strict || noStrict {
-				lines, err := strictLines(env.Store, dst, strict)
-				if err != nil {
-					return err
-				}
-				if noStrict {
-					lines = []string{"modo estrito desligado"}
-				}
-				for _, l := range lines {
-					fmt.Fprintf(out, "  %s\n", l)
-				}
+			lines, err := opts.apply(env.Store, dst, srcData)
+			if err != nil {
+				return err
 			}
+			printLines(out, "  ", lines)
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&isolate, "isolate-data", false, dataFlagHelp)
-	cmd.Flags().BoolVar(&share, "share-data", false,
-		"força o clone a compartilhar os dados, mesmo que a origem os isole")
-	cmd.Flags().BoolVar(&strict, "strict", false, strictFlagHelp)
-	cmd.Flags().BoolVar(&noStrict, "no-strict", false,
-		"força o clone a não usar o modo estrito, mesmo que a origem use")
+	addProfileOptsFlags(cmd, &opts, true)
 	return cmd
 }
 

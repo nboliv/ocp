@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -36,20 +35,10 @@ func newDoctorCmd(env *cmdutil.Env) *cobra.Command {
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			r := &report{}
-
-			r.section("ambiente")
-			checkBin(r)
-			names := checkRoot(r, env.Store)
-			checkCurrent(r, env.Store)
-			checkBinding(r, env.Store)
-			checkCwd(r, env.Store)
-			checkOrphans(r, env.Store)
-
-			if len(names) > 0 {
-				r.section("perfis")
-				for _, name := range names {
-					checkProfile(r, env.Store, name)
-				}
+			ctx := newCheckCtx(env.Store)
+			for _, d := range diagnostics {
+				r.section(d.section)
+				d.run(ctx, r)
 			}
 
 			if asJSON {
@@ -68,6 +57,54 @@ func newDoctorCmd(env *cmdutil.Env) *cobra.Command {
 	}
 	addJSONFlag(cmd, &asJSON)
 	return cmd
+}
+
+// checkCtx é o ambiente descoberto uma vez só e passado a todas as checagens.
+//
+// Antes cada uma redescobria o que precisava — três chamadas a os.Getwd em um
+// diagnóstico só, e a lista de perfis lida duas vezes. Passar o ambiente pronto
+// também é o que torna cada checagem testável sozinha, sem trocar o diretório
+// de trabalho do processo de teste.
+type checkCtx struct {
+	Store *profile.Store
+	// Cwd e RealHome ficam vazios quando o sistema não os informa. Checagem que
+	// depende deles simplesmente não roda: diagnóstico não é lugar de falhar.
+	Cwd      string
+	RealHome string
+	// Names são os perfis encontrados, preenchidos por checkRoot.
+	Names []string
+}
+
+func newCheckCtx(store *profile.Store) *checkCtx {
+	c := &checkCtx{Store: store}
+	if cwd, err := os.Getwd(); err == nil {
+		c.Cwd = cwd
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		c.RealHome = home
+	}
+	return c
+}
+
+// diagnostic é uma checagem, na seção em que ela aparece.
+type diagnostic struct {
+	section string
+	run     func(*checkCtx, *report)
+}
+
+// diagnostics é o que o doctor verifica, na ordem em que verifica. Uma
+// checagem nova é uma linha aqui.
+//
+// A ordem importa em um ponto: checkRoot preenche ctx.Names, que checkProfiles
+// percorre. O resto é independente.
+var diagnostics = []diagnostic{
+	{"ambiente", checkBin},
+	{"ambiente", checkRoot},
+	{"ambiente", checkCurrent},
+	{"ambiente", checkBinding},
+	{"ambiente", checkCwd},
+	{"ambiente", checkOrphans},
+	{"perfis", checkProfiles},
 }
 
 // check é uma linha do diagnóstico.
@@ -154,7 +191,7 @@ func (r *report) err() error {
 		count(r.fails, "erro", "erros"), count(r.warns, "aviso", "avisos"))
 }
 
-func checkBin(r *report) {
+func checkBin(_ *checkCtx, r *report) {
 	bin, err := cmdutil.LookBin()
 	if err != nil {
 		r.fail("%v", err)
@@ -164,23 +201,25 @@ func checkBin(r *report) {
 	r.ok("opencode em %s", bin)
 }
 
-// checkRoot valida a raiz dos perfis e devolve os perfis encontrados.
-func checkRoot(r *report, store *profile.Store) []string {
-	names, err := store.List()
+// checkRoot valida a raiz dos perfis e guarda os perfis encontrados no
+// contexto, para as checagens seguintes não os lerem de novo.
+func checkRoot(c *checkCtx, r *report) {
+	names, err := c.Store.List()
 	if err != nil {
 		r.fail("%v", err)
-		return nil
+		return
 	}
 	if len(names) == 0 {
-		r.warn("nenhum perfil em %s", store.Root)
+		r.warn("nenhum perfil em %s", c.Store.Root)
 		r.detail("crie um com: ocp new <perfil>")
-		return nil
+		return
 	}
-	r.ok("%s em %s", count(len(names), "perfil", "perfis"), store.Root)
-	return names
+	r.ok("%s em %s", count(len(names), "perfil", "perfis"), c.Store.Root)
+	c.Names = names
 }
 
-func checkCurrent(r *report, store *profile.Store) {
+func checkCurrent(c *checkCtx, r *report) {
+	store := c.Store
 	name, err := store.Current()
 	if err != nil {
 		r.warn("não foi possível ler o perfil atual: %v", err)
@@ -199,12 +238,12 @@ func checkCurrent(r *report, store *profile.Store) {
 // checkBinding valida o vínculo de projeto que valeria aqui. Um .ocp apontando
 // para um perfil apagado só se manifestaria na próxima vez que alguém abrisse
 // o projeto — normalmente longe daqui.
-func checkBinding(r *report, store *profile.Store) {
-	cwd, err := os.Getwd()
-	if err != nil {
+func checkBinding(c *checkCtx, r *report) {
+	store := c.Store
+	if c.Cwd == "" {
 		return
 	}
-	binding, err := profile.FindBinding(cwd)
+	binding, err := profile.FindBinding(c.Cwd)
 	if err != nil {
 		r.fail("%v", err)
 		return
@@ -226,22 +265,18 @@ func checkBinding(r *report, store *profile.Store) {
 // O modo estrito fecha exatamente essa brecha, então um diretório que abriria
 // um perfil estrito não tem o que avisar — insistir no aviso ensinaria a
 // ignorá-lo.
-func checkCwd(r *report, store *profile.Store) {
-	cwd, err := os.Getwd()
-	if err != nil {
+func checkCwd(c *checkCtx, r *report) {
+	store := c.Store
+	if c.Cwd == "" || c.RealHome == "" {
 		return
 	}
-	realHome, err := os.UserHomeDir()
-	if err != nil {
-		return
-	}
-	leak := sandbox.CheckCwd(cwd, realHome)
+	leak := sandbox.CheckCwd(c.Cwd, c.RealHome)
 	if leak == nil {
 		r.ok("diretório de trabalho não alcança o home real")
 		return
 	}
 
-	if name := effectiveProfile(store); name != "" && store.Strict(name) {
+	if name := effectiveProfile(c); name != "" && store.Strict(name) {
 		r.ok("o diretório atual alcançaria o home real, mas %q é estrito", name)
 		return
 	}
@@ -261,19 +296,16 @@ func checkCwd(r *report, store *profile.Store) {
 // É a mesma precedência do launch (profile.Select), com uma diferença: aqui o
 // último perfil usado conta como resposta, porque é o que o menu ofereceria e
 // o diagnóstico não tem quem responder. Devolve "" quando nem isso existe.
-func effectiveProfile(store *profile.Store) string {
-	cwd, err := os.Getwd()
-	if err != nil {
-		cwd = ""
-	}
-	sel, err := store.Select(cwd)
+func effectiveProfile(c *checkCtx) string {
+	sel, err := c.Store.Select(c.Cwd)
 	if err != nil {
 		return ""
 	}
 	return sel.Name
 }
 
-func checkOrphans(r *report, store *profile.Store) {
+func checkOrphans(c *checkCtx, r *report) {
+	store := c.Store
 	orphans, err := store.Orphans()
 	if err != nil {
 		r.warn("%v", err)
@@ -287,6 +319,14 @@ func checkOrphans(r *report, store *profile.Store) {
 		r.detail("%s", dir)
 	}
 	r.detail("apague à mão se não forem mais úteis (podem conter credenciais)")
+}
+
+// checkProfiles roda o diagnóstico de cada perfil encontrado por checkRoot.
+// Sem perfis não há o que dizer, e a seção inteira desaparece da saída.
+func checkProfiles(c *checkCtx, r *report) {
+	for _, name := range c.Names {
+		checkProfile(r, c.Store, name)
+	}
 }
 
 func checkProfile(r *report, store *profile.Store, name string) {
@@ -326,7 +366,7 @@ func checkProfile(r *report, store *profile.Store, name string) {
 	checkProfileBin(r, store, name)
 	checkStrictCost(r, store, name)
 
-	if link := shadowLink(store.HomePath(name)); link != "" && link != dir {
+	if link := sandbox.LinkTarget(store.HomePath(name)); link != "" && link != dir {
 		r.warn("%s: o HOME sombra aponta para %s", name, link)
 		r.detail("será corrigido no próximo launch")
 	}
@@ -363,16 +403,6 @@ func checkStrictCost(r *report, store *profile.Store, name string) {
 	r.detail("mova-as para skills/ do perfil, ou desligue o modo estrito")
 }
 
-// shadowLink devolve o destino de <sombra>/.config/opencode, ou "" se o sombra
-// ainda não foi montado.
-func shadowLink(shadowHome string) string {
-	target, err := os.Readlink(filepath.Join(shadowHome, ".config", "opencode"))
-	if err != nil {
-		return ""
-	}
-	return target
-}
-
 // countKinds devolve a contagem de cada tipo já formatada ("4 agentes").
 func countKinds(profileDir string) ([]string, error) {
 	out := make([]string, 0, len(profile.AllKinds))
@@ -381,13 +411,7 @@ func countKinds(profileDir string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		singular, plural := k.Label()
-		out = append(out, count(len(entries), singular, plural))
+		out = append(out, textFor(k).n(len(entries)))
 	}
 	return out, nil
-}
-
-// count formata "1 perfil" / "3 perfis".
-func count(n int, singular, plural string) string {
-	return fmt.Sprintf("%d %s", n, pluralize(n, singular, plural))
 }

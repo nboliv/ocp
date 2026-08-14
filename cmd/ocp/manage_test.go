@@ -94,6 +94,57 @@ func TestKindRemoveMissingSuggests(t *testing.T) {
 	}
 }
 
+// A concordância das mensagens é da CLI: o domínio devolve os nomes que
+// faltaram (profile.EntriesNotFoundError) e quem sabe que skill é feminino e
+// agente é masculino é o text.go.
+func TestKindRemoveMessagesAgreeInGender(t *testing.T) {
+	h := newHarness(t)
+	h.seed("backend")
+	// "ocp new" já cria o agente principal, então o perfil só fica vazio de
+	// verdade depois do clear.
+	h.mustRun("new", "vazio")
+	h.mustRun("clear", "vazio", "--force")
+
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		wants []string
+	}{
+		{
+			name:  "agente com sugestões",
+			args:  []string{"agents", "rm", "backend", "fantasma"},
+			wants: []string{"agente não encontrado: fantasma", "agentes disponíveis:", "revisor"},
+		},
+		{
+			name:  "skill com sugestões",
+			args:  []string{"skills", "rm", "backend", "fantasma"},
+			wants: []string{"skill não encontrada: fantasma", "skills disponíveis:", "deploy"},
+		},
+		{
+			name:  "perfil sem nenhum agente",
+			args:  []string{"agents", "rm", "vazio", "fantasma"},
+			wants: []string{"agente não encontrado: fantasma", "nenhum agente neste perfil"},
+		},
+		{
+			name:  "perfil sem nenhuma skill",
+			args:  []string{"skills", "rm", "vazio", "fantasma"},
+			wants: []string{"skill não encontrada: fantasma", "nenhuma skill neste perfil"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := h.run(tc.args...)
+			if err == nil {
+				t.Fatal("esperava erro")
+			}
+			for _, want := range tc.wants {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("erro %q não contém %q", err.Error(), want)
+				}
+			}
+		})
+	}
+}
+
 func TestKindRemoveMissingProfile(t *testing.T) {
 	h := newHarness(t)
 	h.seed("backend")

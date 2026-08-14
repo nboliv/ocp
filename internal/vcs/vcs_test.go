@@ -9,23 +9,23 @@ import (
 func TestIsRepoRoot(t *testing.T) {
 	base := t.TempDir()
 
-	// Repositório comum: .git é diretório.
-	comum := filepath.Join(base, "comum")
-	if err := os.MkdirAll(filepath.Join(comum, Marker), 0o755); err != nil {
+	// Ordinary repository: .git is a directory.
+	ordinary := filepath.Join(base, "ordinary")
+	if err := os.MkdirAll(filepath.Join(ordinary, Marker), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Worktree ou submódulo: .git é arquivo apontando para o repositório real.
+	// Worktree or submodule: .git is a file pointing at the real repository.
 	worktree := filepath.Join(base, "worktree")
 	if err := os.MkdirAll(worktree, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(worktree, Marker),
-		[]byte("gitdir: /outro/lugar\n"), 0o644); err != nil {
+		[]byte("gitdir: /somewhere/else\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Diretório qualquer, sem repositório.
-	solto := filepath.Join(base, "solto")
-	if err := os.MkdirAll(solto, 0o755); err != nil {
+	// A plain directory, with no repository.
+	loose := filepath.Join(base, "loose")
+	if err := os.MkdirAll(loose, 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -33,13 +33,13 @@ func TestIsRepoRoot(t *testing.T) {
 		dir  string
 		want bool
 	}{
-		{comum, true},
+		{ordinary, true},
 		{worktree, true},
-		{solto, false},
-		{filepath.Join(base, "nao-existe"), false},
+		{loose, false},
+		{filepath.Join(base, "does-not-exist"), false},
 	} {
 		if got := IsRepoRoot(tc.dir); got != tc.want {
-			t.Errorf("IsRepoRoot(%s) = %v, quer %v", filepath.Base(tc.dir), got, tc.want)
+			t.Errorf("IsRepoRoot(%s) = %v, want %v", filepath.Base(tc.dir), got, tc.want)
 		}
 	}
 }

@@ -9,52 +9,54 @@ import (
 	"github.com/nboliv/ocp/internal/vcs"
 )
 
-// LeakSources são os diretórios de configuração que o OpenCode procura
-// *subindo a partir do diretório de trabalho*, e não a partir do `$HOME`.
+// LeakSources are the configuration directories OpenCode looks for *walking up
+// from the working directory*, and not from `$HOME`.
 //
-// Essa é a única brecha que o HOME sombra não fecha: como esses diretórios são
-// achados por caminho relativo ao cwd, trocar o `$HOME` não os esconde. Se você
-// abrir o opencode dentro do home real (e não houver repositório git no meio do
-// caminho), a busca sobe até lá e carrega `~/.claude/skills`, `~/.agents` e
-// `~/.opencode` como se fossem configuração *do projeto*.
+// This is the one gap the shadow HOME does not close: because those directories
+// are found by a path relative to the cwd, swapping `$HOME` does not hide them.
+// If you open opencode inside the real home (and there is no git repository
+// along the way), the search walks all the way up and loads `~/.claude/skills`,
+// `~/.agents` and `~/.opencode` as if they were *project* configuration.
 //
-// Verificado no opencode 1.18.10: a subida para no diretório que contém `.git`
-// — e só nele; um `.opencode/` solto não interrompe a busca.
+// Verified on opencode 1.18.10: the walk stops at the directory containing
+// `.git` — and only there; a lone `.opencode/` does not stop the search.
 var LeakSources = []string{".claude", ".agents", ".opencode"}
 
-// ProjectLeak descreve um diretório de trabalho a partir do qual o OpenCode
-// alcança o home real ao procurar configuração de projeto.
+// ProjectLeak describes a working directory from which OpenCode reaches the
+// real home while looking for project configuration.
 type ProjectLeak struct {
-	// Cwd é o diretório de onde o opencode seria aberto.
+	// Cwd is the directory opencode would be opened from.
 	Cwd string
-	// Home é o home real, que o OpenCode trataria como raiz do projeto.
+	// Home is the real home, which OpenCode would treat as the project root.
 	Home string
-	// Dirs são as entradas de LeakSources que existem no home real. Nunca é
-	// vazia: sem nenhuma delas não há o que vazar.
+	// Dirs are the LeakSources entries that exist in the real home. It is never
+	// empty: with none of them there is nothing to leak.
 	Dirs []string
 }
 
-// CheckCwd informa se rodar o opencode em cwd fura o isolamento do perfil.
-// Devolve nil quando não há vazamento — o caso normal, de quem abre o ocp
-// dentro de um projeto.
+// CheckCwd reports whether running opencode in cwd pokes a hole in the
+// profile's isolation. It returns nil when there is no leak — the normal case,
+// for anyone opening ocp inside a project.
 func CheckCwd(cwd, realHome string) *ProjectLeak {
 	cwd = filepath.Clean(cwd)
 	realHome = filepath.Clean(realHome)
 	if !inside(realHome, cwd) {
-		// Fora do home real não há o que alcançar.
+		// Outside the real home there is nothing to reach.
 		return nil
 	}
 
-	// A busca do OpenCode sobe de cwd até encontrar um repositório — o que faz
-	// ela parar. Se isso acontecer antes do home, o perfil continua isolado.
+	// OpenCode's search walks up from cwd until it finds a repository — which
+	// makes it stop. If that happens before the home, the profile stays
+	// isolated.
 	for dir := cwd; dir != realHome; {
 		if vcs.IsRepoRoot(dir) {
 			return nil
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			// Chegamos na raiz do sistema sem passar pelo home: só acontece se
-			// os caminhos forem incoerentes, mas não vamos girar à toa.
+			// We reached the filesystem root without passing through the home:
+			// that only happens with inconsistent paths, but let's not spin for
+			// nothing.
 			return nil
 		}
 		dir = parent
@@ -72,21 +74,21 @@ func CheckCwd(cwd, realHome string) *ProjectLeak {
 	return &ProjectLeak{Cwd: cwd, Home: realHome, Dirs: dirs}
 }
 
-// Warning devolve o aviso pronto para o stderr, terminado em nova linha.
+// Warning returns the warning ready for stderr, terminated by a newline.
 func (l *ProjectLeak) Warning() string {
 	var b strings.Builder
-	where := "o diretório atual é o seu home"
+	where := "the current directory is your home"
 	if l.Cwd != l.Home {
-		where = fmt.Sprintf("o diretório atual está dentro de %s e não há repositório git acima dele", l.Home)
+		where = fmt.Sprintf("the current directory is inside %s and there is no git repository above it", l.Home)
 	}
-	fmt.Fprintf(&b, "ocp: aviso: %s.\n", where)
-	fmt.Fprintf(&b, "ocp: o opencode vai tratar %s como raiz do projeto e carregar %s de lá,\n",
+	fmt.Fprintf(&b, "ocp: warning: %s.\n", where)
+	fmt.Fprintf(&b, "ocp: opencode will treat %s as the project root and load %s from there,\n",
 		l.Home, l.list())
-	b.WriteString("ocp: furando o isolamento do perfil. Abra o ocp de dentro do projeto.\n")
+	b.WriteString("ocp: breaking the profile isolation. Open ocp from inside the project.\n")
 	return b.String()
 }
 
-// list enumera os diretórios com "~/" na frente, em português: "a, b e c".
+// list enumerates the directories with a "~/" in front: "a, b and c".
 func (l *ProjectLeak) list() string {
 	names := make([]string, 0, len(l.Dirs))
 	for _, d := range l.Dirs {
@@ -95,10 +97,10 @@ func (l *ProjectLeak) list() string {
 	if len(names) == 1 {
 		return names[0]
 	}
-	return strings.Join(names[:len(names)-1], ", ") + " e " + names[len(names)-1]
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
-// inside informa se child é parent ou está dentro dele.
+// inside reports whether child is parent or lives inside it.
 func inside(parent, child string) bool {
 	if parent == child {
 		return true

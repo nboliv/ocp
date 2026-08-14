@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestFindBindingSobeAteAchar(t *testing.T) {
+func TestFindBindingWalksUpUntilFound(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, BindFile), "backend\n")
 	sub := filepath.Join(root, "a", "b")
@@ -19,15 +19,15 @@ func TestFindBindingSobeAteAchar(t *testing.T) {
 		t.Fatal(err)
 	}
 	if b == nil || b.Name != "backend" {
-		t.Fatalf("binding = %+v, quer backend", b)
+		t.Fatalf("binding = %+v, want backend", b)
 	}
 }
 
-func TestFindBindingParaNaRaizDoRepo(t *testing.T) {
+func TestFindBindingStopsAtTheRepoRoot(t *testing.T) {
 	root := t.TempDir()
-	// O .ocp está acima do repositório: pertence a outro contexto.
-	writeFile(t, filepath.Join(root, BindFile), "de-fora\n")
-	repo := filepath.Join(root, "projeto")
+	// The .ocp is above the repository: it belongs to another context.
+	writeFile(t, filepath.Join(root, BindFile), "outsider\n")
+	repo := filepath.Join(root, "project")
 	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -37,13 +37,13 @@ func TestFindBindingParaNaRaizDoRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	if b != nil {
-		t.Errorf("binding = %+v, quer nil: a busca para no repositório", b)
+		t.Errorf("binding = %+v, want nil: the search stops at the repository", b)
 	}
 }
 
-func TestFindBindingAchaNaRaizDoRepo(t *testing.T) {
+func TestFindBindingFindsItAtTheRepoRoot(t *testing.T) {
 	root := t.TempDir()
-	repo := filepath.Join(root, "projeto")
+	repo := filepath.Join(root, "project")
 	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -58,43 +58,43 @@ func TestFindBindingAchaNaRaizDoRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	if b == nil || b.Name != "backend" {
-		t.Fatalf("binding = %+v, quer backend a partir do subdiretório", b)
+		t.Fatalf("binding = %+v, want backend starting from the subdirectory", b)
 	}
 }
 
-func TestFindBindingIgnoraComentarios(t *testing.T) {
+func TestFindBindingIgnoresComments(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, BindFile), "# um comentário\n\nfrontend\n")
+	writeFile(t, filepath.Join(root, BindFile), "# a comment\n\nfrontend\n")
 
 	b, err := FindBinding(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if b == nil || b.Name != "frontend" {
-		t.Fatalf("binding = %+v, quer frontend", b)
+		t.Fatalf("binding = %+v, want frontend", b)
 	}
 }
 
-func TestFindBindingRejeitaNomeInvalido(t *testing.T) {
+func TestFindBindingRejectsInvalidName(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, BindFile), "../fuga\n")
+	writeFile(t, filepath.Join(root, BindFile), "../escape\n")
 
 	if _, err := FindBinding(root); err == nil {
-		t.Error("quer erro: um nome com separador escaparia da raiz dos perfis")
+		t.Error("want an error: a name with a separator would escape the profiles root")
 	}
 }
 
-func TestFindBindingSemVinculo(t *testing.T) {
+func TestFindBindingWithoutBinding(t *testing.T) {
 	b, err := FindBinding(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if b != nil {
-		t.Errorf("binding = %+v, quer nil", b)
+		t.Errorf("binding = %+v, want nil", b)
 	}
 }
 
-func TestWriteERemoveBinding(t *testing.T) {
+func TestWriteAndRemoveBinding(t *testing.T) {
 	dir := t.TempDir()
 
 	path, err := WriteBinding(dir, "backend")
@@ -103,10 +103,10 @@ func TestWriteERemoveBinding(t *testing.T) {
 	}
 	b, err := FindBinding(dir)
 	if err != nil || b == nil || b.Name != "backend" {
-		t.Fatalf("depois de gravar: binding = %+v, err = %v", b, err)
+		t.Fatalf("after writing: binding = %+v, err = %v", b, err)
 	}
 	if b.Path != path {
-		t.Errorf("path = %q, quer %q", b.Path, path)
+		t.Errorf("path = %q, want %q", b.Path, path)
 	}
 
 	removed, err := RemoveBinding(dir)
@@ -114,11 +114,11 @@ func TestWriteERemoveBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	if removed != path {
-		t.Errorf("removido = %q, quer %q", removed, path)
+		t.Errorf("removed = %q, want %q", removed, path)
 	}
-	// Remover de novo não é erro, só não devolve caminho.
+	// Removing again is not an error, it just returns no path.
 	again, err := RemoveBinding(dir)
 	if err != nil || again != "" {
-		t.Errorf("segunda remoção = (%q, %v), quer (\"\", nil)", again, err)
+		t.Errorf("second removal = (%q, %v), want (\"\", nil)", again, err)
 	}
 }

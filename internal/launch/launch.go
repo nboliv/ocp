@@ -11,32 +11,32 @@ import (
 	"github.com/nboliv/ocp/internal/xdg"
 )
 
-// EnvSharedHome desliga o isolamento e volta ao comportamento antigo, em que o
-// perfil apenas se soma à configuração global.
+// EnvSharedHome turns isolation off and goes back to the old behaviour, where
+// the profile merely adds itself to the global configuration.
 const EnvSharedHome = "OCP_SHARED_HOME"
 
-// EnvStrict liga o modo estrito para qualquer perfil, sem precisar marcá-los um
-// a um. Equivale a passar --strict em todos os launches.
+// EnvStrict turns strict mode on for every profile, without having to mark them
+// one by one. Equivalent to passing --strict on every launch.
 const EnvStrict = "OCP_STRICT"
 
-// EnvNoCwdWarning silencia o aviso de diretório de trabalho, para quem sabe do
-// vazamento e trabalha dentro do home mesmo assim.
+// EnvNoCwdWarning silences the working-directory warning, for those who know
+// about the leak and work inside their home anyway.
 const EnvNoCwdWarning = "OCP_NO_CWD_WARNING"
 
-// Options são as decisões tomadas na linha de comando (ou no ambiente)
-// que mudam como o perfil é aberto.
+// Options are the decisions taken on the command line (or in the environment)
+// that change how the profile is opened.
 type Options struct {
-	// Shared desliga o HOME sombra: o perfil vira uma camada sobre a
-	// configuração global, como antes do isolamento existir.
+	// Shared turns the shadow HOME off: the profile becomes a layer on top of
+	// the global configuration, the way it was before isolation existed.
 	Shared bool
-	// Strict fecha a brecha do diretório de trabalho, ignorando as skills e a
-	// configuração que o OpenCode acharia subindo do cwd. Vale além do
-	// marcador do perfil, nunca no lugar dele.
+	// Strict closes the working-directory gap, ignoring the skills and the
+	// configuration OpenCode would find walking up from the cwd. It adds to the
+	// profile marker, never replaces it.
 	Strict bool
 }
 
-// OptionsFromEnv devolve as opções ligadas por variável de ambiente, que os
-// comandos depois combinam com as flags.
+// OptionsFromEnv returns the options enabled by environment variable, which the
+// commands then combine with the flags.
 func OptionsFromEnv() Options {
 	return Options{
 		Shared: os.Getenv(EnvSharedHome) != "",
@@ -44,34 +44,35 @@ func OptionsFromEnv() Options {
 	}
 }
 
-// StrictFor informa se o perfil será aberto em modo estrito, somando o que veio
-// da linha de comando ao que está marcado no próprio perfil.
+// StrictFor reports whether the profile will be opened in strict mode, adding
+// what came from the command line to what is marked on the profile itself.
 func (o Options) StrictFor(store *profile.Store, name string) bool {
 	return o.Strict || store.Strict(name)
 }
 
-// Environ monta o ambiente com que o opencode será executado.
+// Environ builds the environment opencode will be run with.
 //
-// No modo isolado (padrão) monta um HOME sombra: só o perfil é enxergado como
-// configuração do OpenCode, e agentes/skills/plugins globais ficam de fora. No
-// modo compartilhado apenas define OPENCODE_CONFIG_DIR, o que soma o perfil à
-// configuração global em vez de substituí-la.
+// In isolated mode (the default) it builds a shadow HOME: only the profile is
+// seen as OpenCode configuration, and global agents/skills/plugins are left
+// out. In shared mode it only sets OPENCODE_CONFIG_DIR, which adds the profile
+// to the global configuration instead of replacing it.
 func Environ(store *profile.Store, name, profileDir, realHome string, opts Options) ([]string, error) {
-	// OPENCODE_PROFILE não muda nada no OpenCode: serve para o próprio perfil se
-	// identificar em plugins, statusline e no prompt do shell.
+	// OPENCODE_PROFILE changes nothing in OpenCode: it is there so the profile
+	// can identify itself in plugins, statuslines and the shell prompt.
 	base := xdg.Set(os.Environ(), profile.EnvProfile, name)
 
-	// O modo estrito é ortogonal ao HOME sombra: um fecha o que o OpenCode
-	// procura a partir do $HOME, o outro o que ele procura subindo do cwd. Por
-	// isso vale nos dois modos.
+	// Strict mode is orthogonal to the shadow HOME: one closes what OpenCode
+	// looks for starting at $HOME, the other what it looks for walking up from
+	// the cwd. That is why it applies in both modes.
 	if opts.StrictFor(store, name) {
 		for _, v := range profile.StrictEnv {
 			base = xdg.Set(base, v.Key, v.Value)
 		}
 	}
 
-	// O isolamento de dados também é ortogonal ao do HOME: vale nos dois modos,
-	// porque quem marcou o perfil quer a conta separada de qualquer jeito.
+	// Data isolation is orthogonal to HOME isolation too: it applies in both
+	// modes, because whoever marked the profile wants a separate account either
+	// way.
 	dataHome := ""
 	if store.DataIsolated(name) {
 		var err error
@@ -89,29 +90,29 @@ func Environ(store *profile.Store, name, profileDir, realHome string, opts Optio
 	}
 
 	if realHome == "" {
-		return nil, errors.New("não foi possível determinar o diretório home")
+		return nil, errors.New("could not determine the home directory")
 	}
 	home, err := sandbox.Build(store.HomePath(name), realHome, profileDir)
 	if err != nil {
 		return nil, err
 	}
-	// OPENCODE_CONFIG_DIR fica de fora de propósito: dentro do sandbox o perfil
-	// já *é* ~/.config/opencode, e defini-la de novo faria o OpenCode carregar o
-	// mesmo diretório duas vezes.
+	// OPENCODE_CONFIG_DIR is left out on purpose: inside the sandbox the
+	// profile already *is* ~/.config/opencode, and setting it again would make
+	// OpenCode load the same directory twice.
 	return home.Env(base, realHome, dataHome), nil
 }
 
-// WarnCwdLeak avisa em w quando o diretório de trabalho faz o OpenCode varrer o
-// home real como se fosse o projeto — a brecha que o HOME sombra não fecha,
-// porque essa busca é ancorada no cwd e não no $HOME.
+// WarnCwdLeak warns on w when the working directory makes OpenCode scan the
+// real home as if it were the project — the gap the shadow HOME does not close,
+// because that search is anchored on the cwd and not on $HOME.
 //
-// O modo estrito fecha exatamente essa brecha, então silencia o aviso.
+// Strict mode closes exactly that gap, so it silences the warning.
 //
-// cwd e realHome vazios calam o aviso: ele é um extra e nunca deve impedir o
-// launch por não saber onde está.
+// An empty cwd or realHome silences the warning: it is an extra, and must never
+// block the launch just because it does not know where it is.
 func WarnCwdLeak(w io.Writer, cwd, realHome string, shared, strict bool) {
 	if shared || strict || os.Getenv(EnvNoCwdWarning) != "" {
-		// No modo compartilhado não há isolamento para furar.
+		// In shared mode there is no isolation to poke a hole in.
 		return
 	}
 	if cwd == "" || realHome == "" {
@@ -119,6 +120,6 @@ func WarnCwdLeak(w io.Writer, cwd, realHome string, shared, strict bool) {
 	}
 	if leak := sandbox.CheckCwd(cwd, realHome); leak != nil {
 		fmt.Fprint(w, leak.Warning())
-		fmt.Fprintf(w, "ocp: ou abra em modo estrito: ocp --strict <perfil>\n")
+		fmt.Fprintf(w, "ocp: or open it in strict mode: ocp --strict <profile>\n")
 	}
 }

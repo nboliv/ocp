@@ -6,32 +6,32 @@ import (
 	"testing"
 )
 
-func TestStrictLigaEDesliga(t *testing.T) {
+func TestStrictTogglesOnAndOff(t *testing.T) {
 	s := newTestStore(t)
 	mustCreate(t, s, "backend")
 
 	if s.Strict("backend") {
-		t.Fatal("perfil novo não deveria nascer estrito")
+		t.Fatal("a new profile should not be born strict")
 	}
 	if err := s.SetStrict("backend", true); err != nil {
 		t.Fatal(err)
 	}
 	if !s.Strict("backend") {
-		t.Error("Strict = false depois de ligar")
+		t.Error("Strict = false after turning it on")
 	}
 	if err := s.SetStrict("backend", false); err != nil {
 		t.Fatal(err)
 	}
 	if s.Strict("backend") {
-		t.Error("Strict = true depois de desligar")
+		t.Error("Strict = true after turning it off")
 	}
-	// Desligar duas vezes não é erro.
+	// Turning it off twice is not an error.
 	if err := s.SetStrict("backend", false); err != nil {
-		t.Errorf("desligar de novo: %v", err)
+		t.Errorf("turning it off again: %v", err)
 	}
 }
 
-func TestStrictViajaNoClone(t *testing.T) {
+func TestStrictTravelsWithTheClone(t *testing.T) {
 	s := newTestStore(t)
 	mustCreate(t, s, "backend")
 	if err := s.SetStrict("backend", true); err != nil {
@@ -42,18 +42,19 @@ func TestStrictViajaNoClone(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !s.Strict("backend-v2") {
-		t.Error("o clone não herdou o modo estrito; ele é um arquivo dentro do perfil")
+		t.Error("the clone did not inherit strict mode; it is a file inside the profile")
 	}
 }
 
-func TestStrictNaoAparaceNasListagens(t *testing.T) {
+func TestStrictDoesNotShowUpInListings(t *testing.T) {
 	s := newTestStore(t)
 	dir := mustCreate(t, s, "backend")
 	if err := s.SetStrict("backend", true); err != nil {
 		t.Fatal(err)
 	}
 
-	// O marcador começa com ponto justamente para não virar item do perfil.
+	// The marker starts with a dot precisely so it does not become a profile
+	// item.
 	for _, k := range AllKinds {
 		entries, err := List(dir, k)
 		if err != nil {
@@ -61,47 +62,47 @@ func TestStrictNaoAparaceNasListagens(t *testing.T) {
 		}
 		for _, e := range entries {
 			if filepath.Base(e.Path) == StrictMarker {
-				t.Errorf("%s apareceu na listagem de %s", StrictMarker, k)
+				t.Errorf("%s showed up in the %s listing", StrictMarker, k)
 			}
 		}
 	}
 }
 
-func TestBinLeEEscreve(t *testing.T) {
+func TestBinReadsAndWrites(t *testing.T) {
 	s := newTestStore(t)
 	mustCreate(t, s, "backend")
 
 	if got := s.Bin("backend"); got != "" {
-		t.Errorf("Bin = %q, quer vazio num perfil novo", got)
+		t.Errorf("Bin = %q, want empty on a new profile", got)
 	}
 	if err := s.SetBin("backend", "/opt/opencode-dev"); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.Bin("backend"); got != "/opt/opencode-dev" {
-		t.Errorf("Bin = %q, quer /opt/opencode-dev", got)
+		t.Errorf("Bin = %q, want /opt/opencode-dev", got)
 	}
 	if err := s.SetBin("backend", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.Bin("backend"); got != "" {
-		t.Errorf("Bin = %q depois de remover", got)
+		t.Errorf("Bin = %q after unpinning", got)
 	}
 }
 
-func TestBinIgnoraComentarioDepoisDaPrimeiraLinha(t *testing.T) {
+func TestBinIgnoresCommentAfterTheFirstLine(t *testing.T) {
 	s := newTestStore(t)
 	dir := mustCreate(t, s, "backend")
-	writeFile(t, filepath.Join(dir, BinMarker), "/opt/oc\n# build de teste\n")
+	writeFile(t, filepath.Join(dir, BinMarker), "/opt/oc\n# test build\n")
 
 	if got := s.Bin("backend"); got != "/opt/oc" {
-		t.Errorf("Bin = %q, quer só a primeira linha", got)
+		t.Errorf("Bin = %q, want only the first line", got)
 	}
 }
 
-func TestBinDePerfilInexistenteEVazio(t *testing.T) {
+func TestBinOfMissingProfileIsEmpty(t *testing.T) {
 	s := newTestStore(t)
-	if got := s.Bin("fantasma"); got != "" {
-		t.Errorf("Bin = %q, quer vazio", got)
+	if got := s.Bin("ghost"); got != "" {
+		t.Errorf("Bin = %q, want empty", got)
 	}
 }
 
@@ -110,12 +111,13 @@ func TestListAgentSkills(t *testing.T) {
 	dir := mustCreate(t, s, "backend")
 
 	if got, err := ListAgentSkills(dir); err != nil || len(got) != 0 {
-		t.Fatalf("perfil novo: (%v, %v), quer lista vazia", got, err)
+		t.Fatalf("new profile: (%v, %v), want an empty list", got, err)
 	}
 
-	writeFile(t, filepath.Join(dir, AgentsSkillsDir, "revisao", SkillFile), "---\nname: revisao\n---\n")
-	// Um diretório sem SKILL.md não conta: o instalador não o produziria.
-	if err := os.MkdirAll(filepath.Join(dir, AgentsSkillsDir, "lixo"), 0o755); err != nil {
+	writeFile(t, filepath.Join(dir, AgentsSkillsDir, "review", SkillFile), "---\nname: review\n---\n")
+	// A directory without a SKILL.md does not count: the installer would not
+	// produce one.
+	if err := os.MkdirAll(filepath.Join(dir, AgentsSkillsDir, "junk"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -123,7 +125,7 @@ func TestListAgentSkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0] != "revisao" {
-		t.Errorf("ListAgentSkills = %v, quer [revisao]", got)
+	if len(got) != 1 || got[0] != "review" {
+		t.Errorf("ListAgentSkills = %v, want [review]", got)
 	}
 }

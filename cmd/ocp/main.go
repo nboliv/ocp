@@ -1,4 +1,4 @@
-// Command ocp gerencia múltiplos perfis de configuração do OpenCode.
+// Command ocp manages multiple OpenCode configuration profiles.
 package main
 
 import (
@@ -7,7 +7,7 @@ import (
 	"github.com/nboliv/ocp/internal/cli"
 )
 
-// version é preenchida em tempo de build (-X main.version=...).
+// version is filled in at build time (-X main.version=...).
 var version = "dev"
 
 func main() {

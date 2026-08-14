@@ -8,58 +8,58 @@ import (
 	"testing"
 )
 
-// fakeHome monta um home de teste com uma pasta que o OpenCode acharia subindo
-// a partir do cwd.
+// fakeHome builds a test home with a folder OpenCode would find walking up from
+// the cwd.
 //
-// Ele não mexe no $HOME nem no diretório do processo: o WarnCwdLeak recebe os
-// dois como argumento, então descrever o ambiente basta — e os testes podem
-// rodar em paralelo sem disputar estado global.
+// It touches neither $HOME nor the process directory: WarnCwdLeak takes both as
+// arguments, so describing the environment is enough — and the tests can run in
+// parallel without fighting over global state.
 func fakeHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(home, ".claude", "skills"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// No macOS o TempDir vem por /var, que é link para /private/var; o CheckCwd
-	// compara strings, então os dois caminhos têm que vir da mesma fonte.
+	// On macOS TempDir comes under /var, which is a link to /private/var;
+	// CheckCwd compares strings, so both paths must come from the same source.
 	return home
 }
 
-func TestWarnCwdLeakAvisaDentroDoHome(t *testing.T) {
+func TestWarnCwdLeakWarnsInsideHome(t *testing.T) {
 	home := fakeHome(t)
 
 	var buf bytes.Buffer
 	WarnCwdLeak(&buf, home, home, false, false)
 
 	got := buf.String()
-	if !strings.Contains(got, "~/.claude") || !strings.Contains(got, "isolamento") {
-		t.Errorf("aviso = %q", got)
+	if !strings.Contains(got, "~/.claude") || !strings.Contains(got, "isolation") {
+		t.Errorf("warning = %q", got)
 	}
 }
 
-func TestWarnCwdLeakCalaNoModoCompartilhado(t *testing.T) {
+func TestWarnCwdLeakSilentInSharedMode(t *testing.T) {
 	home := fakeHome(t)
 
 	var buf bytes.Buffer
 	WarnCwdLeak(&buf, home, home, true, false)
 
 	if buf.Len() != 0 {
-		t.Errorf("aviso = %q, quer silêncio: --shared não promete isolamento", buf.String())
+		t.Errorf("warning = %q, want silence: --shared promises no isolation", buf.String())
 	}
 }
 
-func TestWarnCwdLeakCalaNoModoEstrito(t *testing.T) {
+func TestWarnCwdLeakSilentInStrictMode(t *testing.T) {
 	home := fakeHome(t)
 
 	var buf bytes.Buffer
 	WarnCwdLeak(&buf, home, home, false, true)
 
 	if buf.Len() != 0 {
-		t.Errorf("aviso = %q, quer silêncio: o modo estrito fecha essa brecha", buf.String())
+		t.Errorf("warning = %q, want silence: strict mode closes that gap", buf.String())
 	}
 }
 
-func TestWarnCwdLeakRespeitaOptOut(t *testing.T) {
+func TestWarnCwdLeakRespectsOptOut(t *testing.T) {
 	home := fakeHome(t)
 	t.Setenv(EnvNoCwdWarning, "1")
 
@@ -67,13 +67,13 @@ func TestWarnCwdLeakRespeitaOptOut(t *testing.T) {
 	WarnCwdLeak(&buf, home, home, false, false)
 
 	if buf.Len() != 0 {
-		t.Errorf("aviso = %q, quer silêncio com %s definida", buf.String(), EnvNoCwdWarning)
+		t.Errorf("warning = %q, want silence with %s set", buf.String(), EnvNoCwdWarning)
 	}
 }
 
-func TestWarnCwdLeakCalaDentroDeRepo(t *testing.T) {
+func TestWarnCwdLeakSilentInsideRepo(t *testing.T) {
 	home := fakeHome(t)
-	repo := filepath.Join(home, "projeto")
+	repo := filepath.Join(home, "project")
 	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -82,15 +82,15 @@ func TestWarnCwdLeakCalaDentroDeRepo(t *testing.T) {
 	WarnCwdLeak(&buf, repo, home, false, false)
 
 	if buf.Len() != 0 {
-		t.Errorf("aviso = %q, quer silêncio: o repo interrompe a busca", buf.String())
+		t.Errorf("warning = %q, want silence: the repo stops the search", buf.String())
 	}
 }
 
-func TestWarnCwdLeakCalaSemAmbiente(t *testing.T) {
+func TestWarnCwdLeakSilentWithoutEnvironment(t *testing.T) {
 	home := fakeHome(t)
 
-	// Sem saber onde está, o aviso não tem o que dizer — e nunca pode impedir
-	// o launch por isso.
+	// Without knowing where it is, the warning has nothing to say — and must
+	// never block the launch over it.
 	for _, tc := range []struct{ cwd, home string }{
 		{"", home},
 		{home, ""},
@@ -99,7 +99,7 @@ func TestWarnCwdLeakCalaSemAmbiente(t *testing.T) {
 		var buf bytes.Buffer
 		WarnCwdLeak(&buf, tc.cwd, tc.home, false, false)
 		if buf.Len() != 0 {
-			t.Errorf("WarnCwdLeak(%q, %q) = %q, quer silêncio", tc.cwd, tc.home, buf.String())
+			t.Errorf("WarnCwdLeak(%q, %q) = %q, want silence", tc.cwd, tc.home, buf.String())
 		}
 	}
 }

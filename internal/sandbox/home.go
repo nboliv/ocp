@@ -1,27 +1,27 @@
-// Package sandbox monta o HOME sombra que isola um perfil do OpenCode da
-// configuração global da máquina.
+// Package sandbox builds the shadow HOME that isolates an OpenCode profile
+// from the machine's global configuration.
 //
-// Por que isso é necessário: OPENCODE_CONFIG_DIR *acrescenta* um diretório de
-// configuração, ele não substitui o global. Verificado com o opencode 1.18.5:
-// mesmo com OPENCODE_CONFIG_DIR apontando para um diretório vazio, os agentes
-// de ~/.config/opencode e de ~/.opencode continuam carregando, junto com os
-// plugins declarados no opencode.json global.
+// Why this is necessary: OPENCODE_CONFIG_DIR *adds* a configuration directory,
+// it does not replace the global one. Verified with opencode 1.18.5: even with
+// OPENCODE_CONFIG_DIR pointing at an empty directory, the agents in
+// ~/.config/opencode and ~/.opencode still load, along with the plugins
+// declared in the global opencode.json.
 //
-// O único ponto que realmente move todas essas raízes de uma vez é o $HOME.
-// O sandbox monta então um HOME sintético que espelha o home real por links
-// simbólicos — para que git, ssh, gh e o resto continuem funcionando — mas
-// troca os diretórios que o OpenCode lê:
+// The only knob that really moves all those roots at once is $HOME. So the
+// sandbox builds a synthetic HOME that mirrors the real home through symlinks —
+// so git, ssh, gh and the rest keep working — but swaps the directories
+// OpenCode reads:
 //
-//	<sombra>/.config/opencode -> <perfil>
-//	<sombra>/.agents          -> <perfil>/.agents
-//	<sombra>/.opencode           (ausente)
-//	<sombra>/.claude             (ausente)
+//	<shadow>/.config/opencode -> <profile>
+//	<shadow>/.agents          -> <profile>/.agents
+//	<shadow>/.opencode           (absent)
+//	<shadow>/.claude             (absent)
 //
-// Os diretórios de dados, cache e estado continuam apontando para os reais via
-// XDG_DATA_HOME/XDG_CACHE_HOME/XDG_STATE_HOME, então autenticação, sessões e o
-// banco do OpenCode são compartilhados entre os perfis. Quem quiser separar
-// também isso pede um XDG_DATA_HOME próprio em Env — ver o isolamento de dados
-// no pacote profile.
+// The data, cache and state directories still point at the real ones through
+// XDG_DATA_HOME/XDG_CACHE_HOME/XDG_STATE_HOME, so authentication, sessions and
+// the OpenCode database are shared across profiles. Whoever wants those
+// separated too asks for a dedicated XDG_DATA_HOME in Env — see data isolation
+// in package profile.
 package sandbox
 
 import (
@@ -34,61 +34,61 @@ import (
 	"github.com/nboliv/ocp/internal/xdg"
 )
 
-// Permissões do que o sandbox cria. O HOME sombra e o .config dentro dele são
-// do usuário e de mais ninguém; o .agents do perfil segue a permissão do
-// próprio perfil, porque é lá que ele mora.
+// Permissions for what the sandbox creates. The shadow HOME and the .config
+// inside it belong to the user and to nobody else; the profile's .agents
+// follows the profile's own permissions, because that is where it lives.
 const (
 	dirPerm     = 0o755
 	privatePerm = 0o700
 )
 
-// Isolated são as entradas do home real que o sandbox não espelha, porque é
-// exatamente delas que vem o vazamento de configuração global.
+// Isolated are the entries of the real home the sandbox does not mirror,
+// because they are exactly where the global configuration leak comes from.
 //
-// .agents é a convenção compartilhada entre agentes (é onde o "npx skills"
-// instala com -g) e o OpenCode a lê como ~/.agents/**/SKILL.md, independente de
-// ele ter sido marcado como alvo na instalação.
+// .agents is the convention shared between agents (it is where "npx skills"
+// installs with -g) and OpenCode reads it as ~/.agents/**/SKILL.md, whether or
+// not it was marked as a target at install time.
 var Isolated = []string{".config", ".opencode", ".claude", ".agents"}
 
-// AgentsDir é o nome da raiz de skills compartilhada entre agentes. Dentro do
-// sandbox ela aponta para <perfil>/.agents, de modo que instalar uma skill com
-// o HOME sombra escreve no perfil, e não no home real.
+// AgentsDir is the name of the skills root shared between agents. Inside the
+// sandbox it points at <profile>/.agents, so that installing a skill under the
+// shadow HOME writes into the profile, and not into the real home.
 const AgentsDir = ".agents"
 
-// O caminho que o sandbox substitui: <sombra>/.config/opencode aponta para o
-// perfil. São constantes porque Build os escreve e LinkTarget os lê — quem
-// pergunta de fora não precisa conhecer o layout.
+// The path the sandbox replaces: <shadow>/.config/opencode points at the
+// profile. They are constants because Build writes them and LinkTarget reads
+// them — callers from outside need not know the layout.
 const (
 	configDirName = ".config"
 	opencodeDir   = "opencode"
 )
 
-// Home é um HOME sintético montado para um perfil.
+// Home is a synthetic HOME built for a profile.
 type Home struct {
-	// Dir é o HOME sombra.
+	// Dir is the shadow HOME.
 	Dir string
-	// ConfigDir é <Dir>/.config.
+	// ConfigDir is <Dir>/.config.
 	ConfigDir string
-	// Profile é o perfil ao qual <Dir>/.config/opencode aponta.
+	// Profile is the profile <Dir>/.config/opencode points at.
 	Profile string
-	// AgentsDir é <Profile>/.agents, para onde <Dir>/.agents aponta.
+	// AgentsDir is <Profile>/.agents, the target of <Dir>/.agents.
 	AgentsDir string
 }
 
-// Build (re)monta o HOME sombra em dir, espelhando realHome e apontando
-// .config/opencode para profileDir. Chamar de novo é seguro e barato: links
-// obsoletos são removidos e os que faltam são criados.
+// Build (re)creates the shadow HOME in dir, mirroring realHome and pointing
+// .config/opencode at profileDir. Calling it again is safe and cheap: stale
+// links are removed and missing ones are created.
 func Build(dir, realHome, profileDir string) (*Home, error) {
 	realHome = filepath.Clean(realHome)
 	dir = filepath.Clean(dir)
-	// O sombra normalmente vive dentro de ~/.config/opencode-profiles, ou seja,
-	// dentro do home real — isso é esperado e inofensivo. Só o caso degenerado
-	// precisa ser barrado.
+	// The shadow usually lives inside ~/.config/opencode-profiles, that is,
+	// inside the real home — that is expected and harmless. Only the degenerate
+	// case has to be rejected.
 	if dir == realHome {
-		return nil, fmt.Errorf("o HOME sombra não pode ser o próprio home (%s)", dir)
+		return nil, fmt.Errorf("the shadow HOME cannot be the home itself (%s)", dir)
 	}
 	if err := os.MkdirAll(dir, privatePerm); err != nil {
-		return nil, fmt.Errorf("não foi possível criar o HOME sombra: %w", err)
+		return nil, fmt.Errorf("could not create the shadow HOME: %w", err)
 	}
 
 	isolated := make(map[string]bool, len(Isolated))
@@ -96,15 +96,15 @@ func Build(dir, realHome, profileDir string) (*Home, error) {
 		isolated[name] = true
 	}
 
-	// Nível 1: espelha $HOME, menos as entradas isoladas. .config e .agents
-	// entram em keep porque são montados logo abaixo — sem isso a poda os
-	// removeria a cada execução, só para recriá-los.
+	// Level 1: mirror $HOME, minus the isolated entries. .config and .agents go
+	// into keep because they are built just below — without that, pruning would
+	// remove them on every run, only to recreate them.
 	keep := map[string]bool{configDirName: true, AgentsDir: true}
 	if err := mirror(realHome, dir, isolated, keep); err != nil {
 		return nil, err
 	}
 
-	// Nível 2: espelha ~/.config, menos opencode (que vira o perfil).
+	// Level 2: mirror ~/.config, minus opencode (which becomes the profile).
 	configDir := filepath.Join(dir, configDirName)
 	if err := os.MkdirAll(configDir, privatePerm); err != nil {
 		return nil, err
@@ -114,18 +114,18 @@ func Build(dir, realHome, profileDir string) (*Home, error) {
 		return nil, err
 	}
 
-	// E finalmente o perfil no lugar da configuração global.
+	// And finally the profile in place of the global configuration.
 	link := filepath.Join(configDir, opencodeDir)
 	if err := replaceSymlink(link, profileDir); err != nil {
 		return nil, err
 	}
 
-	// ~/.agents do perfil. O diretório de verdade fica dentro do perfil — e não
-	// no HOME sombra — para que clone/import o levem junto e para que apagar o
-	// sombra continue não destruindo nada.
+	// The profile's ~/.agents. The real directory lives inside the profile —
+	// and not in the shadow HOME — so that clone/import carry it along and so
+	// that deleting the shadow still destroys nothing.
 	agents := filepath.Join(profileDir, AgentsDir)
 	if err := os.MkdirAll(agents, dirPerm); err != nil {
-		return nil, fmt.Errorf("não foi possível criar %s: %w", agents, err)
+		return nil, fmt.Errorf("could not create %s: %w", agents, err)
 	}
 	if err := replaceSymlink(filepath.Join(dir, AgentsDir), agents); err != nil {
 		return nil, err
@@ -134,12 +134,12 @@ func Build(dir, realHome, profileDir string) (*Home, error) {
 	return &Home{Dir: dir, ConfigDir: configDir, Profile: profileDir, AgentsDir: agents}, nil
 }
 
-// LinkTarget devolve o perfil para o qual um HOME sombra aponta, ou "" quando
-// ele ainda não foi montado — o que é normal: o sombra nasce no primeiro
-// launch e é remontado a cada um.
+// LinkTarget returns the profile a shadow HOME points at, or "" when it has not
+// been built yet — which is normal: the shadow is born on the first launch and
+// rebuilt on every one.
 //
-// Existe para que o "ocp doctor" possa conferir se o sombra aponta para onde
-// deveria sem precisar saber como ele é montado por dentro.
+// It exists so that "ocp doctor" can check whether the shadow points where it
+// should without having to know how it is built inside.
 func LinkTarget(shadowHome string) string {
 	target, err := os.Readlink(filepath.Join(shadowHome, configDirName, opencodeDir))
 	if err != nil {
@@ -148,16 +148,16 @@ func LinkTarget(shadowHome string) string {
 	return target
 }
 
-// mirror garante que dst contenha um symlink para cada entrada de src que não
-// esteja em skip, e remove os symlinks que sobraram de execuções anteriores.
-// As entradas em keep nunca são removidas mesmo não sendo symlinks.
+// mirror makes sure dst holds a symlink for every entry of src that is not in
+// skip, and removes the symlinks left over from previous runs. Entries in keep
+// are never removed, even when they are not symlinks.
 func mirror(src, dst string, skip, keep map[string]bool) error {
 	entries, err := os.ReadDir(src)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
-		return fmt.Errorf("não foi possível ler %s: %w", src, err)
+		return fmt.Errorf("could not read %s: %w", src, err)
 	}
 
 	want := make(map[string]bool, len(entries))
@@ -172,8 +172,8 @@ func mirror(src, dst string, skip, keep map[string]bool) error {
 		}
 	}
 
-	// Poda: só removemos symlinks que nós mesmos criaríamos, nunca arquivos
-	// ou diretórios de verdade.
+	// Pruning: we only remove symlinks we would have created ourselves, never
+	// real files or directories.
 	existing, err := os.ReadDir(dst)
 	if err != nil {
 		return err
@@ -187,39 +187,41 @@ func mirror(src, dst string, skip, keep map[string]bool) error {
 			continue
 		}
 		if err := os.Remove(filepath.Join(dst, name)); err != nil {
-			return fmt.Errorf("não foi possível remover o link obsoleto %s: %w", name, err)
+			return fmt.Errorf("could not remove the stale link %s: %w", name, err)
 		}
 	}
 	return nil
 }
 
-// replaceSymlink cria (ou recria) link apontando para target.
+// replaceSymlink creates (or recreates) link pointing at target.
 func replaceSymlink(link, target string) error {
 	if current, err := os.Readlink(link); err == nil && current == target {
 		return nil
 	}
 	if err := os.Remove(link); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("não foi possível substituir %s: %w", link, err)
+		return fmt.Errorf("could not replace %s: %w", link, err)
 	}
 	if err := os.Symlink(target, link); err != nil {
-		return fmt.Errorf("não foi possível criar o link %s -> %s: %w", link, target, err)
+		return fmt.Errorf("could not create the link %s -> %s: %w", link, target, err)
 	}
 	return nil
 }
 
-// Env devolve base com as variáveis ajustadas para rodar dentro do sandbox.
-// realHome é usado para manter dados, cache e estado nos diretórios reais.
+// Env returns base with the variables adjusted to run inside the sandbox.
+// realHome is used to keep data, cache and state in the real directories.
 //
-// dataHome, quando não vazio, aponta o XDG_DATA_HOME para um diretório próprio
-// do perfil: é o que separa credenciais, sessões e banco entre perfis. Vazio
-// (o padrão) mantém tudo isso compartilhado com o home real.
+// dataHome, when not empty, points XDG_DATA_HOME at a directory of the
+// profile's own: that is what separates credentials, sessions and database
+// across profiles. Empty (the default) keeps all of it shared with the real
+// home.
 func (h *Home) Env(base []string, realHome, dataHome string) []string {
 	env := base
 	env = xdg.Set(env, xdg.Home, h.Dir)
 	env = xdg.Set(env, xdg.ConfigHome, h.ConfigDir)
 
-	// Dados, cache e estado continuam compartilhados: é onde ficam auth.json,
-	// as sessões e o banco. Se o usuário já define os XDG, respeitamos.
+	// Data, cache and state stay shared: that is where auth.json, the sessions
+	// and the database live. If the user already sets the XDG roots, we respect
+	// them.
 	for _, v := range []struct{ key, fallback string }{
 		{xdg.DataHome, filepath.Join(realHome, ".local", "share")},
 		{xdg.CacheHome, filepath.Join(realHome, ".cache")},
@@ -232,9 +234,10 @@ func (h *Home) Env(base []string, realHome, dataHome string) []string {
 		env = xdg.Set(env, v.key, value)
 	}
 
-	// O isolamento de dados vem depois e vence até um XDG_DATA_HOME herdado —
-	// pelo mesmo motivo do XDG_CONFIG_HOME: herdar o do ambiente devolveria o
-	// perfil para os dados de onde ele deveria estar saindo.
+	// Data isolation comes afterwards and beats even an inherited
+	// XDG_DATA_HOME — for the same reason as XDG_CONFIG_HOME: inheriting the
+	// environment's would send the profile back to the very data it is
+	// supposed to be leaving behind.
 	if dataHome != "" {
 		env = xdg.Set(env, xdg.DataHome, dataHome)
 	}

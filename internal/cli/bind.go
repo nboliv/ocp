@@ -8,49 +8,50 @@ import (
 	"github.com/nboliv/ocp/internal/profile"
 )
 
-const bindLong = `Amarra o diretório atual a um perfil.
+const bindLong = `Tie the current directory to a profile.
 
-Grava um arquivo .ocp com o nome do perfil. A partir daí, "ocp" sem argumentos
-abre esse perfil sempre que for chamado daqui ou de qualquer subdiretório — sem
-menu e sem depender de qual foi o último perfil usado em outra aba.
+It writes an .ocp file holding the profile name. From then on, a bare "ocp"
+opens that profile whenever it is called from here or from any subdirectory —
+with no menu, and without depending on which profile was used last in another
+tab.
 
-A busca sobe do diretório atual e para na raiz do repositório, então o .ocp da
-raiz vale para o projeto inteiro. Versione-o para combinar o perfil com o time,
-ou coloque-o no .gitignore para mantê-lo só seu.
+The search walks up from the current directory and stops at the repository root,
+so the .ocp at the root applies to the whole project. Commit it to share the
+profile with your team, or add it to .gitignore to keep it to yourself.
 
-Sem argumentos, mostra o vínculo em vigor.`
+With no arguments, it shows the binding in effect.`
 
 func newBindCmd(env *Env) *cobra.Command {
 	var remove bool
 
 	cmd := &cobra.Command{
-		Use:   "bind [perfil]",
-		Short: "Amarra o diretório atual a um perfil",
+		Use:   "bind [profile]",
+		Short: "Tie the current directory to a profile",
 		Long:  bindLong,
-		Example: `  ocp bind backend     # este projeto abre com o perfil backend
-  ocp bind             # mostra o vínculo em vigor
-  ocp bind --rm        # remove o vínculo deste diretório`,
+		Example: `  ocp bind backend     # this project opens with the backend profile
+  ocp bind             # show the binding in effect
+  ocp bind --rm        # remove this directory's binding`,
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: CompleteProfiles(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cwd := env.Cwd()
 			if cwd == "" {
-				return fmt.Errorf("não foi possível determinar o diretório atual")
+				return fmt.Errorf("could not determine the current directory")
 			}
 			out := cmd.OutOrStdout()
 
 			if remove {
 				if len(args) > 0 {
-					return fmt.Errorf("--rm não recebe nome de perfil")
+					return fmt.Errorf("--rm takes no profile name")
 				}
 				path, err := profile.RemoveBinding(cwd)
 				if err != nil {
 					return err
 				}
 				if path == "" {
-					return fmt.Errorf("não há vínculo em %s", cwd)
+					return fmt.Errorf("there is no binding in %s", cwd)
 				}
-				fmt.Fprintf(out, "vínculo removido (%s)\n", path)
+				fmt.Fprintf(out, "binding removed (%s)\n", path)
 				return nil
 			}
 
@@ -60,20 +61,20 @@ func newBindCmd(env *Env) *cobra.Command {
 					return err
 				}
 				if binding == nil {
-					fmt.Fprintf(out, "nenhum vínculo a partir de %s\n", cwd)
-					fmt.Fprintf(out, "crie um com: ocp bind <perfil>\n")
+					fmt.Fprintf(out, "no binding starting from %s\n", cwd)
+					fmt.Fprintf(out, "create one with: ocp bind <profile>\n")
 					return nil
 				}
 				fmt.Fprintf(out, "%s\t%s\n", binding.Name, binding.Path)
 				if !env.Store.Exists(binding.Name) {
 					fmt.Fprintf(cmd.ErrOrStderr(),
-						"ocp: aviso: o perfil %q não existe mais\n", binding.Name)
+						"ocp: warning: profile %q no longer exists\n", binding.Name)
 				}
 				return nil
 			}
 
-			// Amarrar a um perfil inexistente seria um erro só descoberto na
-			// próxima vez que alguém abrisse o projeto.
+			// Binding to a profile that does not exist would be a mistake only
+			// discovered the next time somebody opened the project.
 			if _, err := env.Store.Resolve(args[0]); err != nil {
 				return err
 			}
@@ -81,10 +82,10 @@ func newBindCmd(env *Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "%s vinculado ao perfil %q (%s)\n", cwd, args[0], path)
+			fmt.Fprintf(out, "%s bound to profile %q (%s)\n", cwd, args[0], path)
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&remove, "rm", false, "remove o vínculo do diretório atual")
+	cmd.Flags().BoolVar(&remove, "rm", false, "remove the current directory's binding")
 	return cmd
 }

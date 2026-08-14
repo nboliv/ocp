@@ -15,34 +15,36 @@ import (
 	"github.com/nboliv/ocp/internal/term"
 )
 
-const rootLong = `ocp gerencia múltiplos perfis de configuração do OpenCode.
+const rootLong = `ocp manages multiple OpenCode configuration profiles.
 
-Cada perfil é um diretório com a configuração completa de um contexto de uso
-(opencode.json, agent/*.md, skills/<nome>/SKILL.md, plugin/*.js|ts). Ativar um
-perfil significa rodar o opencode com OPENCODE_CONFIG_DIR apontando para ele.
+Each profile is a directory holding the complete configuration of one usage
+context (opencode.json, agent/*.md, skills/<name>/SKILL.md, plugin/*.js|ts).
+Activating a profile means running opencode with OPENCODE_CONFIG_DIR pointing
+at it.
 
-Sem argumentos, o ocp usa o vínculo do projeto (.ocp), depois OCP_PROFILE, e só
-então mostra um menu para escolher o perfil.
-Com um nome de perfil, abre o opencode direto, repassando os demais argumentos.
+With no arguments, ocp uses the project binding (.ocp), then OCP_PROFILE, and
+only then shows a menu to pick the profile.
+With a profile name, it opens opencode directly, passing the remaining
+arguments along.
 
-Flags do próprio ocp, antes do nome do perfil:
-  --shared      soma o perfil à configuração global, sem HOME sombra
-  --strict      ignora skills e config que o opencode acharia subindo do cwd
-  --no-rename   não renomeia a janela com o nome do perfil`
+ocp's own flags, before the profile name:
+  --shared      add the profile to the global configuration, with no shadow HOME
+  --strict      ignore skills and config opencode would find walking up from the cwd
+  --no-rename   do not rename the window after the profile`
 
-// NewRootCmd monta o comando raiz e todos os subcomandos.
+// NewRootCmd assembles the root command and every subcommand.
 //
-// O root usa DisableFlagParsing para que "ocp <perfil> --flag-do-opencode"
-// repasse as flags sem o cobra tentar interpretá-las.
+// The root uses DisableFlagParsing so that "ocp <profile> --opencode-flag"
+// passes the flags along without cobra trying to interpret them.
 func NewRootCmd(env *Env) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "ocp [perfil] [args do opencode...]",
-		Short: "Gerenciador de perfis do OpenCode",
+		Use:   "ocp [profile] [opencode args...]",
+		Short: "OpenCode profile manager",
 		Long:  rootLong,
-		Example: `  ocp                      # escolhe um perfil interativamente
-  ocp backend              # abre o opencode com o perfil backend
-  ocp backend --model x    # repassa argumentos para o opencode
-  ocp list                 # lista os perfis`,
+		Example: `  ocp                      # pick a profile interactively
+  ocp backend              # open opencode with the backend profile
+  ocp backend --model x    # pass arguments through to opencode
+  ocp list                 # list the profiles`,
 		DisableFlagParsing:    true,
 		DisableFlagsInUseLine: true,
 		SilenceUsage:          true,
@@ -75,9 +77,9 @@ func NewRootCmd(env *Env) *cobra.Command {
 	return cmd
 }
 
-// completeRoot sugere os perfis na primeira posição. Os subcomandos são
-// acrescentados pelo próprio cobra. A partir do segundo argumento tudo é
-// repassado ao opencode, então caímos na completion de arquivos.
+// completeRoot suggests the profiles in the first position. The subcommands are
+// added by cobra itself. From the second argument on everything is passed to
+// opencode, so we fall back to file completion.
 func completeRoot(_ *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	if len(args) > 0 {
 		return nil, cobra.ShellCompDirectiveDefault
@@ -86,9 +88,9 @@ func completeRoot(_ *cobra.Command, args []string, toComplete string) ([]string,
 }
 
 func runRoot(cmd *cobra.Command, env *Env, args []string) error {
-	// O root tem DisableFlagParsing (para repassar as flags do opencode
-	// intactas), então as poucas flags do próprio ocp são tratadas à mão, antes
-	// do nome do perfil.
+	// The root has DisableFlagParsing (to pass opencode's flags through
+	// untouched), so ocp's own few flags are handled by hand, before the
+	// profile name.
 	opts := launch.OptionsFromEnv()
 	rename := true
 	for len(args) > 0 {
@@ -112,7 +114,7 @@ func runRoot(cmd *cobra.Command, env *Env, args []string) error {
 			continue
 		}
 		if strings.HasPrefix(args[0], "-") {
-			return fmt.Errorf("flag desconhecida %q — use \"ocp <perfil> %s\" para repassá-la ao opencode", args[0], args[0])
+			return fmt.Errorf("unknown flag %q — use \"ocp <profile> %s\" to pass it to opencode", args[0], args[0])
 		}
 		break
 	}
@@ -135,7 +137,7 @@ func runRoot(cmd *cobra.Command, env *Env, args []string) error {
 		return err
 	}
 	if err := env.Store.SetCurrent(name); err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "ocp: aviso: não foi possível registrar o perfil atual: %v\n", err)
+		fmt.Fprintf(cmd.ErrOrStderr(), "ocp: warning: could not record the current profile: %v\n", err)
 	}
 
 	bin, err := launch.LookBinFor(env.Store, name)
@@ -152,13 +154,14 @@ func runRoot(cmd *cobra.Command, env *Env, args []string) error {
 	return env.Launcher.Launch(bin, rest, envVars)
 }
 
-// selectProfile escolhe o perfil quando o comando não trouxe um nome.
+// selectProfile picks the profile when the command came without a name.
 //
-// A precedência (vínculo do projeto, OCP_PROFILE, último usado) vive em
-// profile.Select, porque o doctor faz a mesma pergunta para diagnosticar o que
-// aconteceria aqui. O que é do launch fica aqui: apontar para um perfil que não
-// existe é erro, e o último usado só vale como padrão do menu — quem abriu
-// outra aba ontem não decide o que se abre hoje sem passar pelos olhos.
+// The precedence (project binding, OCP_PROFILE, last used) lives in
+// profile.Select, because the doctor asks the same question to diagnose what
+// would happen here. What belongs to the launch stays here: pointing at a
+// profile that does not exist is an error, and the last used one only counts as
+// the menu's default — whoever opened another tab yesterday does not get to
+// decide what opens today without a pair of eyes on it.
 func selectProfile(cmd *cobra.Command, env *Env) (string, error) {
 	sel, err := env.Store.Select(env.Cwd())
 	if err != nil {
@@ -168,11 +171,11 @@ func selectProfile(cmd *cobra.Command, env *Env) (string, error) {
 	switch sel.Source {
 	case profile.SourceBinding, profile.SourceEnv:
 		if !env.Store.Exists(sel.Name) {
-			return "", fmt.Errorf("%s aponta para o perfil %q, que não existe",
+			return "", fmt.Errorf("%s points at profile %q, which does not exist",
 				sel.Origin(), sel.Name)
 		}
 		if sel.Source == profile.SourceBinding {
-			fmt.Fprintf(cmd.ErrOrStderr(), "ocp: perfil %q (vínculo em %s)\n",
+			fmt.Fprintf(cmd.ErrOrStderr(), "ocp: profile %q (binding in %s)\n",
 				sel.Name, sel.Path)
 		}
 		return sel.Name, nil
@@ -180,18 +183,18 @@ func selectProfile(cmd *cobra.Command, env *Env) (string, error) {
 	return pickProfile(env.Store, cmd.InOrStdin(), cmd.OutOrStdout())
 }
 
-// pickProfile mostra um menu numerado e devolve o perfil escolhido.
+// pickProfile shows a numbered menu and returns the chosen profile.
 func pickProfile(store *profile.Store, in io.Reader, out io.Writer) (string, error) {
 	names, err := store.List()
 	if err != nil {
 		return "", err
 	}
 	if len(names) == 0 {
-		return "", fmt.Errorf("nenhum perfil em %s — crie um com: ocp new <perfil>", store.Root)
+		return "", fmt.Errorf("no profiles in %s — create one with: ocp new <profile>", store.Root)
 	}
 
 	current, _ := store.Current()
-	fmt.Fprintf(out, "Perfis em %s:\n", store.Root)
+	fmt.Fprintf(out, "Profiles in %s:\n", store.Root)
 	for i, n := range names {
 		marker := " "
 		if n == current {
@@ -200,9 +203,9 @@ func pickProfile(store *profile.Store, in io.Reader, out io.Writer) (string, err
 		fmt.Fprintf(out, " %s %2d) %s\n", marker, i+1, n)
 	}
 	if current != "" {
-		fmt.Fprintf(out, "\nEscolha [1-%d] (enter = %s): ", len(names), current)
+		fmt.Fprintf(out, "\nChoose [1-%d] (enter = %s): ", len(names), current)
 	} else {
-		fmt.Fprintf(out, "\nEscolha [1-%d]: ", len(names))
+		fmt.Fprintf(out, "\nChoose [1-%d]: ", len(names))
 	}
 
 	line, err := bufio.NewReader(in).ReadString('\n')
@@ -215,19 +218,19 @@ func pickProfile(store *profile.Store, in io.Reader, out io.Writer) (string, err
 		if current != "" && store.Exists(current) {
 			return current, nil
 		}
-		return "", errors.New("nenhum perfil escolhido")
+		return "", errors.New("no profile chosen")
 	}
 	if n, convErr := strconv.Atoi(choice); convErr == nil {
 		if n < 1 || n > len(names) {
-			return "", fmt.Errorf("escolha %d fora do intervalo [1-%d]", n, len(names))
+			return "", fmt.Errorf("choice %d out of range [1-%d]", n, len(names))
 		}
 		return names[n-1], nil
 	}
-	// Também aceita o nome digitado direto.
+	// It also accepts the name typed directly.
 	for _, n := range names {
 		if n == choice {
 			return n, nil
 		}
 	}
-	return "", fmt.Errorf("escolha inválida: %q", choice)
+	return "", fmt.Errorf("invalid choice: %q", choice)
 }

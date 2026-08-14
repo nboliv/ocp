@@ -10,8 +10,9 @@ import (
 	"github.com/nboliv/ocp/internal/profile"
 )
 
-// fakeDataHome aponta o XDG_DATA_HOME do processo para um diretório de teste e
-// o devolve. Sem isso os testes de dados dependeriam do ambiente de quem roda.
+// fakeDataHome points the process's XDG_DATA_HOME at a test directory and
+// returns it. Without that, the data tests would depend on the environment of
+// whoever runs them.
 func fakeDataHome(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -19,60 +20,60 @@ func fakeDataHome(t *testing.T) string {
 	return dir
 }
 
-func TestPerfilPadraoCompartilhaOsDados(t *testing.T) {
+func TestDefaultProfileSharesTheData(t *testing.T) {
 	real := fakeDataHome(t)
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 	h.mustRun("backend")
 
 	if got := h.launcher.envValue("XDG_DATA_HOME"); got != real {
-		t.Errorf("XDG_DATA_HOME = %q, quer %q (dados compartilhados)", got, real)
+		t.Errorf("XDG_DATA_HOME = %q, want %q (shared data)", got, real)
 	}
 	if h.store.DataIsolated("backend") {
-		t.Error("perfil criado sem flag não deveria isolar dados")
+		t.Error("a profile created without the flag should not isolate data")
 	}
 }
 
-func TestNewIsolateDataUsaDadosProprios(t *testing.T) {
+func TestNewIsolateDataUsesItsOwnData(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
 	out := h.mustRun("new", "backend", "--isolate-data")
 
-	if !strings.Contains(out, "dados isolados") {
-		t.Errorf("a saída deveria explicar o isolamento: %q", out)
+	if !strings.Contains(out, "data isolated") {
+		t.Errorf("the output should explain the isolation: %q", out)
 	}
-	if !strings.Contains(out, "sem credenciais ainda") {
-		t.Errorf("a saída deveria avisar que falta autenticar: %q", out)
+	if !strings.Contains(out, "no credentials yet") {
+		t.Errorf("the output should warn that authentication is missing: %q", out)
 	}
 
 	h.mustRun("backend")
 	if got, want := h.launcher.envValue("XDG_DATA_HOME"), h.store.DataPath("backend"); got != want {
-		t.Errorf("XDG_DATA_HOME = %q, quer %q", got, want)
+		t.Errorf("XDG_DATA_HOME = %q, want %q", got, want)
 	}
-	// O diretório precisa existir antes do opencode escrever nele.
+	// The directory has to exist before opencode writes into it.
 	if info, err := os.Stat(h.store.DataPath("backend")); err != nil || !info.IsDir() {
-		t.Errorf("diretório de dados ausente: %v", err)
+		t.Errorf("the data directory is missing: %v", err)
 	}
 }
 
-// Dois perfis isolados não podem se enxergar.
-func TestPerfisIsoladosNaoCompartilhamDados(t *testing.T) {
+// Two isolated profiles must not see each other.
+func TestIsolatedProfilesDoNotShareData(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
-	h.mustRun("new", "trabalho", "--isolate-data")
-	h.mustRun("new", "pessoal", "--isolate-data")
+	h.mustRun("new", "work", "--isolate-data")
+	h.mustRun("new", "personal", "--isolate-data")
 
-	h.mustRun("trabalho")
-	trabalho := h.launcher.envValue("XDG_DATA_HOME")
-	h.mustRun("pessoal")
-	pessoal := h.launcher.envValue("XDG_DATA_HOME")
+	h.mustRun("work")
+	work := h.launcher.envValue("XDG_DATA_HOME")
+	h.mustRun("personal")
+	personal := h.launcher.envValue("XDG_DATA_HOME")
 
-	if trabalho == pessoal {
-		t.Fatalf("os dois perfis apontam para %q", trabalho)
+	if work == personal {
+		t.Fatalf("both profiles point at %q", work)
 	}
 }
 
-func TestImportIsolateDataHerdaAsCredenciais(t *testing.T) {
+func TestImportIsolateDataInheritsTheCredentials(t *testing.T) {
 	real := fakeDataHome(t)
 	write(t, filepath.Join(real, "opencode", "auth.json"), `{"token":"real"}`)
 
@@ -81,25 +82,25 @@ func TestImportIsolateDataHerdaAsCredenciais(t *testing.T) {
 	write(t, filepath.Join(src, profile.ConfigFile), "{}")
 
 	out := h.mustRun("import", "lab", "--from", src, "--isolate-data")
-	if !strings.Contains(out, "credenciais copiadas") {
-		t.Errorf("a saída deveria citar as credenciais: %q", out)
+	if !strings.Contains(out, "credentials copied") {
+		t.Errorf("the output should mention the credentials: %q", out)
 	}
 
 	got := filepath.Join(h.store.DataPath("lab"), "opencode", "auth.json")
 	data, err := os.ReadFile(got)
 	if err != nil {
-		t.Fatalf("credencial não foi semeada: %v", err)
+		t.Fatalf("the credential was not seeded: %v", err)
 	}
 	if string(data) != `{"token":"real"}` {
-		t.Errorf("credencial = %s", data)
+		t.Errorf("credential = %s", data)
 	}
-	// E o home real não foi tocado.
+	// And the real home was not touched.
 	if _, err := os.Stat(filepath.Join(real, "opencode", "auth.json")); err != nil {
-		t.Errorf("credencial do home real sumiu: %v", err)
+		t.Errorf("the real home's credential is gone: %v", err)
 	}
 }
 
-func TestImportSemFlagCompartilhaDados(t *testing.T) {
+func TestImportWithoutFlagSharesData(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
 	src := filepath.Join(t.TempDir(), "opencode")
@@ -107,146 +108,148 @@ func TestImportSemFlagCompartilhaDados(t *testing.T) {
 
 	h.mustRun("import", "lab", "--from", src)
 	if h.store.DataIsolated("lab") {
-		t.Error("import sem flag não deveria isolar dados")
+		t.Error("an import without the flag should not isolate data")
 	}
 }
 
-func TestCloneHerdaOModoDeDados(t *testing.T) {
+func TestCloneInheritsTheDataMode(t *testing.T) {
 	real := fakeDataHome(t)
 	write(t, filepath.Join(real, "opencode", "auth.json"), `{"token":"real"}`)
 
 	h := newHarness(t)
-	h.mustRun("new", "trabalho", "--isolate-data")
-	write(t, filepath.Join(h.store.DataPath("trabalho"), "opencode", "auth.json"), `{"token":"trabalho"}`)
+	h.mustRun("new", "work", "--isolate-data")
+	write(t, filepath.Join(h.store.DataPath("work"), "opencode", "auth.json"), `{"token":"work"}`)
 
-	out := h.mustRun("clone", "trabalho", "trabalho-v2")
-	if !h.store.DataIsolated("trabalho-v2") {
-		t.Fatalf("o clone deveria herdar o isolamento: %q", out)
+	out := h.mustRun("clone", "work", "work-v2")
+	if !h.store.DataIsolated("work-v2") {
+		t.Fatalf("the clone should inherit the isolation: %q", out)
 	}
-	// A credencial vem da origem, não do home real.
-	data, err := os.ReadFile(filepath.Join(h.store.DataPath("trabalho-v2"), "opencode", "auth.json"))
+	// The credential comes from the source, not from the real home.
+	data, err := os.ReadFile(filepath.Join(h.store.DataPath("work-v2"), "opencode", "auth.json"))
 	if err != nil {
-		t.Fatalf("credencial não foi herdada: %v", err)
+		t.Fatalf("the credential was not inherited: %v", err)
 	}
-	if string(data) != `{"token":"trabalho"}` {
-		t.Errorf("credencial = %s, quer a da origem", data)
+	if string(data) != `{"token":"work"}` {
+		t.Errorf("credential = %s, want the source's", data)
 	}
 }
 
-func TestCloneComShareData(t *testing.T) {
+func TestCloneWithShareData(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
-	h.mustRun("new", "trabalho", "--isolate-data")
+	h.mustRun("new", "work", "--isolate-data")
 
-	h.mustRun("clone", "trabalho", "aberto", "--share-data")
-	if h.store.DataIsolated("aberto") {
-		t.Error("--share-data deveria desligar o isolamento herdado")
+	h.mustRun("clone", "work", "open", "--share-data")
+	if h.store.DataIsolated("open") {
+		t.Error("--share-data should turn the inherited isolation off")
 	}
-	if !h.store.DataIsolated("trabalho") {
-		t.Error("a origem não pode perder o isolamento")
+	if !h.store.DataIsolated("work") {
+		t.Error("the source must not lose its isolation")
 	}
 }
 
-func TestCloneComIsolateDataAPartirDeCompartilhado(t *testing.T) {
+func TestCloneWithIsolateDataFromASharingProfile(t *testing.T) {
 	real := fakeDataHome(t)
 	write(t, filepath.Join(real, "opencode", "auth.json"), `{"token":"real"}`)
 
 	h := newHarness(t)
 	h.mustRun("new", "backend")
-	h.mustRun("clone", "backend", "backend-isolado", "--isolate-data")
+	h.mustRun("clone", "backend", "backend-isolated", "--isolate-data")
 
-	if !h.store.DataIsolated("backend-isolado") {
-		t.Fatal("--isolate-data não ligou o isolamento")
+	if !h.store.DataIsolated("backend-isolated") {
+		t.Fatal("--isolate-data did not turn the isolation on")
 	}
-	// Origem compartilhada: a credencial vem do home real.
-	data, err := os.ReadFile(filepath.Join(h.store.DataPath("backend-isolado"), "opencode", "auth.json"))
+	// A sharing source: the credential comes from the real home.
+	data, err := os.ReadFile(filepath.Join(h.store.DataPath("backend-isolated"), "opencode", "auth.json"))
 	if err != nil {
-		t.Fatalf("credencial não foi semeada: %v", err)
+		t.Fatalf("the credential was not seeded: %v", err)
 	}
 	if string(data) != `{"token":"real"}` {
-		t.Errorf("credencial = %s", data)
+		t.Errorf("credential = %s", data)
 	}
 }
 
-func TestCloneRejeitaFlagsContraditorias(t *testing.T) {
+func TestCloneRejectsContradictoryFlags(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 
-	_, err := h.run("clone", "backend", "novo", "--isolate-data", "--share-data")
+	_, err := h.run("clone", "backend", "new", "--isolate-data", "--share-data")
 	if err == nil {
-		t.Fatal("esperava erro")
+		t.Fatal("expected an error")
 	}
-	if !strings.Contains(err.Error(), "se contradizem") {
-		t.Errorf("erro = %q", err.Error())
+	if !strings.Contains(err.Error(), "contradict each other") {
+		t.Errorf("error = %q", err.Error())
 	}
 }
 
-func TestRemoveAvisaEApagaOsDadosIsolados(t *testing.T) {
+func TestRemoveWarnsAboutAndDeletesTheIsolatedData(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
-	h.mustRun("new", "trabalho", "--isolate-data")
-	dados := h.store.DataPath("trabalho")
-	write(t, filepath.Join(dados, "opencode", "auth.json"), "{}")
+	h.mustRun("new", "work", "--isolate-data")
+	data := h.store.DataPath("work")
+	write(t, filepath.Join(data, "opencode", "auth.json"), "{}")
 
-	// A confirmação tem que dizer que as credenciais vão junto.
+	// The confirmation has to say that the credentials go along.
 	h.stdin.WriteString("n\n")
-	out := h.mustRun("rm", "trabalho")
-	if !strings.Contains(out, dados) || !strings.Contains(out, "credenciais") {
-		t.Errorf("a confirmação deveria listar os dados: %q", out)
+	out := h.mustRun("rm", "work")
+	if !strings.Contains(out, data) || !strings.Contains(out, "credentials") {
+		t.Errorf("the confirmation should list the data: %q", out)
 	}
-	if _, err := os.Stat(dados); err != nil {
-		t.Errorf("rm cancelado apagou os dados: %v", err)
+	if _, err := os.Stat(data); err != nil {
+		t.Errorf("a cancelled rm deleted the data: %v", err)
 	}
 
-	h.mustRun("rm", "trabalho", "-f")
-	if _, err := os.Stat(dados); !os.IsNotExist(err) {
-		t.Error("os dados do perfil não foram apagados junto")
+	h.mustRun("rm", "work", "-f")
+	if _, err := os.Stat(data); !os.IsNotExist(err) {
+		t.Error("the profile data was not deleted along with it")
 	}
 }
 
-func TestLaunchDefineOpencodeProfile(t *testing.T) {
+func TestLaunchSetsOpencodeProfile(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 
 	h.mustRun("backend")
 	if got := h.launcher.envValue(profile.EnvProfile); got != "backend" {
-		t.Errorf("%s = %q, quer backend", profile.EnvProfile, got)
+		t.Errorf("%s = %q, want backend", profile.EnvProfile, got)
 	}
 
-	// Também no modo compartilhado: quem lê a variável não sabe do sandbox.
+	// In shared mode too: whoever reads the variable knows nothing of the
+	// sandbox.
 	h.mustRun("--shared", "backend")
 	if got := h.launcher.envValue(profile.EnvProfile); got != "backend" {
-		t.Errorf("%s no modo compartilhado = %q", profile.EnvProfile, got)
+		t.Errorf("%s in shared mode = %q", profile.EnvProfile, got)
 	}
 }
 
-// O isolamento de dados é ortogonal ao do HOME: quem marcou o perfil quer a
-// conta separada mesmo rodando com a configuração global somada.
-func TestSharedModeRespeitaIsolamentoDeDados(t *testing.T) {
+// Data isolation is orthogonal to HOME isolation: whoever marked the profile
+// wants the separate account even when running with the global configuration
+// added on top.
+func TestSharedModeRespectsDataIsolation(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
-	h.mustRun("new", "trabalho", "--isolate-data")
+	h.mustRun("new", "work", "--isolate-data")
 
-	h.mustRun("--shared", "trabalho")
-	if got, want := h.launcher.envValue("XDG_DATA_HOME"), h.store.DataPath("trabalho"); got != want {
-		t.Errorf("XDG_DATA_HOME = %q, quer %q", got, want)
+	h.mustRun("--shared", "work")
+	if got, want := h.launcher.envValue("XDG_DATA_HOME"), h.store.DataPath("work"); got != want {
+		t.Errorf("XDG_DATA_HOME = %q, want %q", got, want)
 	}
 }
 
-func TestExecUsaOsDadosDoPerfil(t *testing.T) {
+func TestExecUsesTheProfileData(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
-	h.mustRun("new", "trabalho", "--isolate-data")
+	h.mustRun("new", "work", "--isolate-data")
 
 	t.Setenv(launch.EnvBin, "/bin/echo")
-	h.mustRun("exec", "trabalho", "--", "/bin/echo", "oi")
+	h.mustRun("exec", "work", "--", "/bin/echo", "hi")
 
-	if got, want := h.launcher.envValue("XDG_DATA_HOME"), h.store.DataPath("trabalho"); got != want {
-		t.Errorf("XDG_DATA_HOME = %q, quer %q", got, want)
+	if got, want := h.launcher.envValue("XDG_DATA_HOME"), h.store.DataPath("work"); got != want {
+		t.Errorf("XDG_DATA_HOME = %q, want %q", got, want)
 	}
-	if got := h.launcher.envValue(profile.EnvProfile); got != "trabalho" {
+	if got := h.launcher.envValue(profile.EnvProfile); got != "work" {
 		t.Errorf("%s = %q", profile.EnvProfile, got)
 	}
 }

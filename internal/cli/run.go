@@ -1,10 +1,10 @@
 package cli
 
-// Ponto de entrada.
+// Entry point.
 //
-// A tradução de erro para código de saída mora aqui, e não no main, porque ela
-// é uma decisão da CLI: um opencode que sai com 3 tem que fazer o ocp sair com
-// 3, senão scripts que encadeiam os dois perdem a informação.
+// Translating an error into an exit code lives here, and not in main, because
+// it is a CLI decision: an opencode that exits with 3 has to make ocp exit with
+// 3, or else scripts chaining the two lose the information.
 
 import (
 	"errors"
@@ -14,7 +14,7 @@ import (
 	"github.com/nboliv/ocp/internal/launch"
 )
 
-// Run monta o comando raiz, executa e devolve o código de saída do processo.
+// Run assembles the root command, runs it and returns the process exit code.
 func Run(version string, stderr io.Writer) int {
 	env, err := NewEnv()
 	if err != nil {

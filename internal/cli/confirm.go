@@ -1,12 +1,12 @@
 package cli
 
-// Remoções que pedem confirmação.
+// Removals that ask for confirmation.
 //
-// "ocp rm" e "ocp clear" apagam coisas diferentes, mas seguem o mesmo
-// protocolo: mostrar o que vai embora, sair sem tocar em nada quando é
-// --dry-run, perguntar quando não é --force, e só então apagar. O protocolo
-// mora aqui para que os dois não possam divergir — e para que a próxima
-// remoção nasça com ele pronto.
+// "ocp rm" and "ocp clear" delete different things, but follow the same
+// protocol: show what is going away, exit without touching anything when it is
+// --dry-run, ask when it is not --force, and only then delete. The protocol
+// lives here so the two cannot drift apart — and so that the next removal is
+// born with it ready.
 
 import (
 	"bufio"
@@ -18,27 +18,29 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// destructive é uma remoção prestes a acontecer.
+// destructive is a removal about to happen.
 type destructive struct {
-	// Targets descrevem, uma por linha, o que será apagado.
+	// Targets describe, one per line, what will be deleted.
 	Targets []string
-	// DryRun mostra e não apaga; Force apaga sem perguntar.
+	// DryRun shows and does not delete; Force deletes without asking.
 	DryRun bool
 	Force  bool
-	// Header monta a frase que introduz a lista. hypothetical distingue o
-	// "seria apagado" do --dry-run do "será apagado" da confirmação.
+	// Header builds the sentence introducing the list. hypothetical tells the
+	// "would be deleted" of --dry-run from the "will be deleted" of the
+	// confirmation.
 	Header func(n int, hypothetical bool) string
 }
 
-// confirm mostra os alvos e diz se a remoção deve seguir. Devolve false quando
-// nada deve ser apagado — porque é um --dry-run, ou porque o usuário desistiu.
+// confirm shows the targets and says whether the removal should go ahead. It
+// returns false when nothing should be deleted — because it is a --dry-run, or
+// because the user backed out.
 func (d destructive) confirm(cmd *cobra.Command) (bool, error) {
 	out := cmd.OutOrStdout()
 
 	if d.DryRun {
 		fmt.Fprintln(out, d.Header(len(d.Targets), true))
 		d.list(out)
-		fmt.Fprintln(out, "nada foi apagado (--dry-run)")
+		fmt.Fprintln(out, "nothing was deleted (--dry-run)")
 		return false, nil
 	}
 	if d.Force {
@@ -48,12 +50,12 @@ func (d destructive) confirm(cmd *cobra.Command) (bool, error) {
 	fmt.Fprintln(out, d.Header(len(d.Targets), false))
 	d.list(out)
 
-	ok, err := askYesNo(cmd.InOrStdin(), out, "apagar?")
+	ok, err := askYesNo(cmd.InOrStdin(), out, "delete?")
 	if err != nil {
 		return false, err
 	}
 	if !ok {
-		fmt.Fprintln(out, "cancelado")
+		fmt.Fprintln(out, "cancelled")
 	}
 	return ok, nil
 }
@@ -64,22 +66,21 @@ func (d destructive) list(w io.Writer) {
 	}
 }
 
-// addDestructiveFlags pendura as duas flags que todo comando destrutivo tem.
+// addDestructiveFlags hangs the two flags every destructive command has.
 func addDestructiveFlags(cmd *cobra.Command, force, dryRun *bool) {
-	cmd.Flags().BoolVarP(force, "force", "f", false, "não pedir confirmação")
-	cmd.Flags().BoolVar(dryRun, "dry-run", false, "mostra o que seria apagado, sem apagar")
+	cmd.Flags().BoolVarP(force, "force", "f", false, "do not ask for confirmation")
+	cmd.Flags().BoolVar(dryRun, "dry-run", false, "show what would be deleted, without deleting")
 }
 
-// askYesNo faz uma pergunta sim/não. Qualquer coisa diferente de "s"/"y"/"sim"
-// conta como não.
+// askYesNo asks a yes/no question. Anything other than "y"/"yes" counts as no.
 func askYesNo(in io.Reader, out io.Writer, question string) (bool, error) {
-	fmt.Fprintf(out, "%s [s/N]: ", question)
+	fmt.Fprintf(out, "%s [y/N]: ", question)
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return false, err
 	}
 	switch strings.ToLower(strings.TrimSpace(line)) {
-	case "s", "sim", "y", "yes":
+	case "y", "yes":
 		return true, nil
 	}
 	return false, nil

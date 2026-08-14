@@ -6,17 +6,19 @@ import (
 	"github.com/nboliv/ocp/internal/profile"
 )
 
-// strictFlagHelp é o texto da flag que liga o modo estrito. Aparece em
-// "ocp new", "ocp import" e "ocp clone", então vale ser um só.
-const strictFlagHelp = "ignora as skills e a configuração que o opencode " +
-	"acharia subindo do diretório de trabalho (.claude, .agents e .opencode)"
+// strictFlagHelp is the help text of the flag that turns strict mode on. It
+// shows up in "ocp new", "ocp import" and "ocp clone", so it is worth having
+// only one.
+const strictFlagHelp = "ignore the skills and configuration opencode would " +
+	"find walking up from the working directory (.claude, .agents and .opencode)"
 
-// strictLines liga ou desliga o modo estrito de um perfil recém-criado e
-// devolve o que imprimir para o usuário.
+// strictLines turns a freshly created profile's strict mode on or off and
+// returns what to print to the user.
 //
-// Ligar tem um custo que precisa aparecer: as skills que o perfil tenha em
-// .agents (instaladas com "npx skills") deixam de carregar junto com as de
-// fora, porque a chave do OpenCode que as ignora não distingue a origem.
+// Turning it on has a cost that has to show: the skills the profile may have in
+// .agents (installed with "npx skills") stop loading along with the external
+// ones, because the OpenCode key that ignores them does not tell the sources
+// apart.
 func strictLines(store *profile.Store, name string, on bool) ([]string, error) {
 	if err := store.SetStrict(name, on); err != nil {
 		return nil, err
@@ -24,7 +26,7 @@ func strictLines(store *profile.Store, name string, on bool) ([]string, error) {
 	if !on {
 		return nil, nil
 	}
-	lines := []string{"modo estrito ligado (marcador " + profile.StrictMarker + ")"}
+	lines := []string{"strict mode on (marker " + profile.StrictMarker + ")"}
 
 	entries, err := profile.ListAgentSkills(store.Path(name))
 	if err != nil {
@@ -32,7 +34,7 @@ func strictLines(store *profile.Store, name string, on bool) ([]string, error) {
 	}
 	if len(entries) > 0 {
 		lines = append(lines, fmt.Sprintf(
-			"atenção: %s em .agents/skills deixam de carregar neste modo",
+			"warning: %s in .agents/skills stop loading in this mode",
 			count(len(entries), "skill", "skills")))
 	}
 	return lines, nil

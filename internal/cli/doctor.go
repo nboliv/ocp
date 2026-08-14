@@ -13,22 +13,22 @@ import (
 	"github.com/nboliv/ocp/internal/sandbox"
 )
 
-const doctorLong = `Diagnostica a instalação e os perfis.
+const doctorLong = `Diagnose the installation and the profiles.
 
-Verifica o que costuma quebrar sem avisar: o opencode fora do PATH, um perfil
-com opencode.json inválido, dados isolados sem credencial, um binário fixado
-que sumiu, um vínculo de projeto apontando para um perfil que não existe mais,
-diretórios que sobraram de perfis apagados na mão e o diretório de trabalho
-furando o isolamento.
+It checks what usually breaks without warning: opencode off the PATH, a profile
+with an invalid opencode.json, isolated data with no credentials, a pinned
+binary that is gone, a project binding pointing at a profile that no longer
+exists, directories left over from profiles deleted by hand, and the working
+directory poking a hole in the isolation.
 
-Termina com código 1 se encontrar algum erro; avisos não reprovam.`
+It exits with code 1 if it finds any error; warnings do not fail.`
 
 func newDoctorCmd(env *Env) *cobra.Command {
 	var asJSON bool
 
 	cmd := &cobra.Command{
 		Use:               "doctor",
-		Short:             "Diagnostica a instalação e os perfis",
+		Short:             "Diagnose the installation and the profiles",
 		Long:              doctorLong,
 		Args:              cobra.NoArgs,
 		ValidArgsFunction: cobra.NoFileCompletions,
@@ -50,19 +50,20 @@ func newDoctorCmd(env *Env) *cobra.Command {
 	return cmd
 }
 
-// checkCtx é o ambiente descoberto uma vez só e passado a todas as checagens.
+// checkCtx is the environment discovered once and handed to every check.
 //
-// Antes cada uma redescobria o que precisava — três chamadas a os.Getwd em um
-// diagnóstico só, e a lista de perfis lida duas vezes. Passar o ambiente pronto
-// também é o que torna cada checagem testável sozinha, sem trocar o diretório
-// de trabalho do processo de teste.
+// Each of them used to rediscover what it needed — three os.Getwd calls in a
+// single diagnosis, and the profile list read twice. Passing the environment
+// ready-made is also what makes each check testable on its own, without
+// changing the test process's working directory.
 type checkCtx struct {
 	Store *profile.Store
-	// Cwd e RealHome ficam vazios quando o sistema não os informa. Checagem que
-	// depende deles simplesmente não roda: diagnóstico não é lugar de falhar.
+	// Cwd and RealHome are empty when the system does not report them. A check
+	// that depends on them simply does not run: a diagnosis is no place to
+	// fail.
 	Cwd      string
 	RealHome string
-	// Names são os perfis encontrados, preenchidos por checkRoot.
+	// Names are the profiles found, filled in by checkRoot.
 	Names []string
 }
 
@@ -70,28 +71,28 @@ func newCheckCtx(env *Env) *checkCtx {
 	return &checkCtx{Store: env.Store, Cwd: env.Cwd(), RealHome: env.RealHome()}
 }
 
-// diagnostic é uma checagem, na seção em que ela aparece.
+// diagnostic is one check, in the section where it appears.
 type diagnostic struct {
 	section string
 	run     func(*checkCtx, *report)
 }
 
-// diagnostics é o que o doctor verifica, na ordem em que verifica. Uma
-// checagem nova é uma linha aqui.
+// diagnostics is what the doctor checks, in the order it checks them. A new
+// check is one line here.
 //
-// A ordem importa em um ponto: checkRoot preenche ctx.Names, que checkProfiles
-// percorre. O resto é independente.
+// The order matters in one place: checkRoot fills ctx.Names, which
+// checkProfiles walks. The rest are independent.
 var diagnostics = []diagnostic{
-	{"ambiente", checkBin},
-	{"ambiente", checkRoot},
-	{"ambiente", checkCurrent},
-	{"ambiente", checkBinding},
-	{"ambiente", checkCwd},
-	{"ambiente", checkOrphans},
-	{"perfis", checkProfiles},
+	{"environment", checkBin},
+	{"environment", checkRoot},
+	{"environment", checkCurrent},
+	{"environment", checkBinding},
+	{"environment", checkCwd},
+	{"environment", checkOrphans},
+	{"profiles", checkProfiles},
 }
 
-// check é uma linha do diagnóstico.
+// check is one line of the diagnosis.
 type check struct {
 	Section string   `json:"section"`
 	Level   string   `json:"level"`
@@ -99,11 +100,11 @@ type check struct {
 	Details []string `json:"details,omitempty"`
 }
 
-// report junta as checagens e conta o que deu errado.
+// report gathers the checks and counts what went wrong.
 //
-// Ele acumula em vez de escrever direto para que o mesmo diagnóstico sirva aos
-// olhos e ao --json — um script que decide algo a partir do doctor não deveria
-// ter que parsear texto alinhado.
+// It accumulates instead of writing straight out so that the same diagnosis
+// serves both the eyes and --json — a script deciding something from the doctor
+// should not have to parse aligned text.
 type report struct {
 	checks  []check
 	current string
@@ -111,12 +112,12 @@ type report struct {
 	fails   int
 }
 
-// section marca a seção das próximas checagens.
+// section marks the section of the following checks.
 func (r *report) section(name string) { r.current = name }
 
 func (r *report) ok(format string, a ...any)   { r.add("ok", format, a...) }
-func (r *report) warn(format string, a ...any) { r.warns++; r.add("aviso", format, a...) }
-func (r *report) fail(format string, a ...any) { r.fails++; r.add("erro", format, a...) }
+func (r *report) warn(format string, a ...any) { r.warns++; r.add("warn", format, a...) }
+func (r *report) fail(format string, a ...any) { r.fails++; r.add("error", format, a...) }
 
 func (r *report) add(level, format string, a ...any) {
 	r.checks = append(r.checks, check{
@@ -126,7 +127,7 @@ func (r *report) add(level, format string, a ...any) {
 	})
 }
 
-// detail acrescenta uma linha de continuação à última checagem.
+// detail appends a continuation line to the last check.
 func (r *report) detail(format string, a ...any) {
 	if len(r.checks) == 0 {
 		return
@@ -135,8 +136,8 @@ func (r *report) detail(format string, a ...any) {
 	last.Details = append(last.Details, fmt.Sprintf(format, a...))
 }
 
-// JSON serializa o diagnóstico para quem decide algo a partir dele. Um script
-// não deveria ter que parsear texto alinhado.
+// JSON serializes the diagnosis for whoever decides something from it. A script
+// should not have to parse aligned text.
 func (r *report) JSON() any {
 	return map[string]any{
 		"checks":   r.checks,
@@ -145,7 +146,7 @@ func (r *report) JSON() any {
 	}
 }
 
-// Text escreve o diagnóstico legível.
+// Text writes the human-readable diagnosis.
 func (r *report) Text(w io.Writer) error {
 	section := ""
 	for _, c := range r.checks {
@@ -156,8 +157,8 @@ func (r *report) Text(w io.Writer) error {
 			fmt.Fprintf(w, "%s:\n", c.Section)
 			section = c.Section
 		}
-		// A largura fixa alinha as mensagens sob os rótulos de tamanhos
-		// diferentes; os detalhes usam o mesmo recuo.
+		// The fixed width lines the messages up under labels of different
+		// lengths; the details use the same indent.
 		fmt.Fprintf(w, "  %-7s %s\n", "["+c.Level+"]", c.Message)
 		for _, d := range c.Details {
 			fmt.Fprintf(w, "          %s\n", d)
@@ -167,37 +168,37 @@ func (r *report) Text(w io.Writer) error {
 	fmt.Fprintln(w)
 	switch {
 	case r.fails > 0:
-		// O resumo de falha vai no erro, não aqui — ver err().
+		// The failure summary goes into the error, not here — see err().
 	case r.warns > 0:
-		fmt.Fprintf(w, "diagnóstico: nenhum erro, %s\n", count(r.warns, "aviso", "avisos"))
+		fmt.Fprintf(w, "diagnosis: no errors, %s\n", count(r.warns, "warning", "warnings"))
 	default:
-		fmt.Fprintln(w, "diagnóstico: tudo certo")
+		fmt.Fprintln(w, "diagnosis: all good")
 	}
 	return nil
 }
 
-// err fecha o relatório. Só erro reprova: avisos descrevem situações que podem
-// ser intencionais.
+// err closes the report. Only errors fail: warnings describe situations that
+// may well be intentional.
 func (r *report) err() error {
 	if r.fails == 0 {
 		return nil
 	}
-	return fmt.Errorf("diagnóstico: %s e %s",
-		count(r.fails, "erro", "erros"), count(r.warns, "aviso", "avisos"))
+	return fmt.Errorf("diagnosis: %s and %s",
+		count(r.fails, "error", "errors"), count(r.warns, "warning", "warnings"))
 }
 
 func checkBin(_ *checkCtx, r *report) {
 	bin, err := launch.LookBin()
 	if err != nil {
 		r.fail("%v", err)
-		r.detail("instale o opencode ou aponte %s para o binário", launch.EnvBin)
+		r.detail("install opencode or point %s at the binary", launch.EnvBin)
 		return
 	}
-	r.ok("opencode em %s", bin)
+	r.ok("opencode at %s", bin)
 }
 
-// checkRoot valida a raiz dos perfis e guarda os perfis encontrados no
-// contexto, para as checagens seguintes não os lerem de novo.
+// checkRoot validates the profiles root and stores the profiles found in the
+// context, so the following checks do not read them again.
 func checkRoot(c *checkCtx, r *report) {
 	names, err := c.Store.List()
 	if err != nil {
@@ -205,11 +206,11 @@ func checkRoot(c *checkCtx, r *report) {
 		return
 	}
 	if len(names) == 0 {
-		r.warn("nenhum perfil em %s", c.Store.Root)
-		r.detail("crie um com: ocp new <perfil>")
+		r.warn("no profiles in %s", c.Store.Root)
+		r.detail("create one with: ocp new <profile>")
 		return
 	}
-	r.ok("%s em %s", count(len(names), "perfil", "perfis"), c.Store.Root)
+	r.ok("%s in %s", count(len(names), "profile", "profiles"), c.Store.Root)
 	c.Names = names
 }
 
@@ -217,22 +218,22 @@ func checkCurrent(c *checkCtx, r *report) {
 	store := c.Store
 	name, err := store.Current()
 	if err != nil {
-		r.warn("não foi possível ler o perfil atual: %v", err)
+		r.warn("could not read the current profile: %v", err)
 		return
 	}
 	switch {
 	case name == "":
-		// Instalação nova: nada de errado nisso.
+		// A fresh install: nothing wrong with that.
 	case !store.Exists(name):
-		r.warn("o perfil atual registrado (%q) não existe mais", name)
+		r.warn("the recorded current profile (%q) no longer exists", name)
 	default:
-		r.ok("perfil atual: %s", name)
+		r.ok("current profile: %s", name)
 	}
 }
 
-// checkBinding valida o vínculo de projeto que valeria aqui. Um .ocp apontando
-// para um perfil apagado só se manifestaria na próxima vez que alguém abrisse
-// o projeto — normalmente longe daqui.
+// checkBinding validates the project binding that would apply here. An .ocp
+// pointing at a deleted profile would only show up the next time somebody
+// opened the project — usually far from here.
 func checkBinding(c *checkCtx, r *report) {
 	store := c.Store
 	if c.Cwd == "" {
@@ -247,19 +248,19 @@ func checkBinding(c *checkCtx, r *report) {
 		return
 	}
 	if !store.Exists(binding.Name) {
-		r.fail("%s aponta para o perfil %q, que não existe", binding.Path, binding.Name)
-		r.detail("corrija com: ocp bind <perfil>  (ou ocp bind --rm)")
+		r.fail("%s points at profile %q, which does not exist", binding.Path, binding.Name)
+		r.detail("fix it with: ocp bind <profile>  (or ocp bind --rm)")
 		return
 	}
-	r.ok("vínculo do projeto: %s (%s)", binding.Name, binding.Path)
+	r.ok("project binding: %s (%s)", binding.Name, binding.Path)
 }
 
-// checkCwd repete no diagnóstico o aviso que o launch dá: é a brecha que o HOME
-// sombra não fecha, e ela depende de onde o ocp é chamado.
+// checkCwd repeats in the diagnosis the warning the launch gives: it is the gap
+// the shadow HOME does not close, and it depends on where ocp is called from.
 //
-// O modo estrito fecha exatamente essa brecha, então um diretório que abriria
-// um perfil estrito não tem o que avisar — insistir no aviso ensinaria a
-// ignorá-lo.
+// Strict mode closes exactly that gap, so a directory that would open a strict
+// profile has nothing to warn about — insisting on the warning would teach
+// people to ignore it.
 func checkCwd(c *checkCtx, r *report) {
 	store := c.Store
 	if c.Cwd == "" || c.RealHome == "" {
@@ -267,12 +268,12 @@ func checkCwd(c *checkCtx, r *report) {
 	}
 	leak := sandbox.CheckCwd(c.Cwd, c.RealHome)
 	if leak == nil {
-		r.ok("diretório de trabalho não alcança o home real")
+		r.ok("the working directory does not reach the real home")
 		return
 	}
 
 	if name := effectiveProfile(c); name != "" && store.Strict(name) {
-		r.ok("o diretório atual alcançaria o home real, mas %q é estrito", name)
+		r.ok("the current directory would reach the real home, but %q is strict", name)
 		return
 	}
 
@@ -280,17 +281,18 @@ func checkCwd(c *checkCtx, r *report) {
 	for _, d := range leak.Dirs {
 		dirs = append(dirs, "~/"+d)
 	}
-	r.warn("o diretório atual faz o opencode tratar %s como raiz do projeto", leak.Home)
-	r.detail("ele carregaria %s de lá, furando o isolamento", strings.Join(dirs, ", "))
-	r.detail("abra em modo estrito (ocp --strict <perfil>) ou de dentro do projeto")
-	r.detail("para silenciar o aviso, defina %s", launch.EnvNoCwdWarning)
+	r.warn("the current directory makes opencode treat %s as the project root", leak.Home)
+	r.detail("it would load %s from there, breaking the isolation", strings.Join(dirs, ", "))
+	r.detail("open it in strict mode (ocp --strict <profile>) or from inside the project")
+	r.detail("to silence the warning, set %s", launch.EnvNoCwdWarning)
 }
 
-// effectiveProfile devolve o perfil que um "ocp" sem argumentos abriria aqui.
+// effectiveProfile returns the profile a bare "ocp" would open here.
 //
-// É a mesma precedência do launch (profile.Select), com uma diferença: aqui o
-// último perfil usado conta como resposta, porque é o que o menu ofereceria e
-// o diagnóstico não tem quem responder. Devolve "" quando nem isso existe.
+// It is the launch's own precedence (profile.Select), with one difference: here
+// the last used profile counts as an answer, because it is what the menu would
+// offer and a diagnosis has nobody to answer it. It returns "" when not even
+// that exists.
 func effectiveProfile(c *checkCtx) string {
 	sel, err := c.Store.Select(c.Cwd)
 	if err != nil {
@@ -309,15 +311,17 @@ func checkOrphans(c *checkCtx, r *report) {
 	if len(orphans) == 0 {
 		return
 	}
-	r.warn("%s de perfis que não existem mais", count(len(orphans), "diretório", "diretórios"))
+	r.warn("%s belonging to profiles that no longer exist",
+		count(len(orphans), "directory", "directories"))
 	for _, dir := range orphans {
 		r.detail("%s", dir)
 	}
-	r.detail("apague à mão se não forem mais úteis (podem conter credenciais)")
+	r.detail("delete them by hand if they are no longer useful (they may hold credentials)")
 }
 
-// checkProfiles roda o diagnóstico de cada perfil encontrado por checkRoot.
-// Sem perfis não há o que dizer, e a seção inteira desaparece da saída.
+// checkProfiles runs the diagnosis of every profile found by checkRoot. With no
+// profiles there is nothing to say, and the whole section disappears from the
+// output.
 func checkProfiles(c *checkCtx, r *report) {
 	for _, name := range c.Names {
 		checkProfile(r, c.Store, name)
@@ -333,7 +337,7 @@ func checkProfile(r *report, store *profile.Store, name string) {
 		r.fail("%s: %v", name, err)
 		return
 	case cfg == nil:
-		r.warn("%s: sem %s", name, profile.ConfigFile)
+		r.warn("%s: no %s", name, profile.ConfigFile)
 	}
 
 	counts, err := countKinds(dir)
@@ -343,47 +347,48 @@ func checkProfile(r *report, store *profile.Store, name string) {
 	}
 	summary := fmt.Sprintf("%s — %s", name, strings.Join(counts, ", "))
 	if store.Strict(name) {
-		summary += "; estrito"
+		summary += "; strict"
 	}
 
-	// O modo de dados é o que muda o significado de abrir o perfil, então entra
-	// na linha principal.
+	// The data mode is what changes the meaning of opening the profile, so it
+	// goes on the main line.
 	switch {
 	case !store.DataIsolated(name):
-		r.ok("%s; dados compartilhados", summary)
+		r.ok("%s; shared data", summary)
 	case len(profile.CredentialsPresent(store.DataPath(name))) == 0:
-		r.warn("%s; dados isolados, ainda sem credenciais", summary)
-		r.detail("autentique ao abrir: ocp %s", name)
+		r.warn("%s; isolated data, still without credentials", summary)
+		r.detail("authenticate when opening it: ocp %s", name)
 	default:
-		r.ok("%s; dados isolados em %s", summary, store.DataPath(name))
+		r.ok("%s; data isolated in %s", summary, store.DataPath(name))
 	}
 
 	checkProfileBin(r, store, name)
 	checkStrictCost(r, store, name)
 
 	if link := sandbox.LinkTarget(store.HomePath(name)); link != "" && link != dir {
-		r.warn("%s: o HOME sombra aponta para %s", name, link)
-		r.detail("será corrigido no próximo launch")
+		r.warn("%s: the shadow HOME points at %s", name, link)
+		r.detail("it will be fixed on the next launch")
 	}
 }
 
-// checkProfileBin valida o binário fixado pelo perfil. Ele some quando alguém
-// apaga um build de teste, e aí o perfil deixa de abrir sem explicação óbvia.
+// checkProfileBin validates the binary pinned by the profile. It goes away when
+// somebody deletes a test build, and then the profile stops opening with no
+// obvious explanation.
 func checkProfileBin(r *report, store *profile.Store, name string) {
 	bin := store.Bin(name)
 	if bin == "" {
 		return
 	}
 	if _, err := exec.LookPath(bin); err != nil {
-		r.fail("%s: o binário fixado (%s) não existe mais", name, bin)
-		r.detail("corrija ou apague %s/%s", store.Path(name), profile.BinMarker)
+		r.fail("%s: the pinned binary (%s) no longer exists", name, bin)
+		r.detail("fix or delete %s/%s", store.Path(name), profile.BinMarker)
 		return
 	}
-	r.ok("%s: binário próprio em %s", name, bin)
+	r.ok("%s: binary of its own at %s", name, bin)
 }
 
-// checkStrictCost avisa quando o modo estrito está desligando skills que o
-// próprio perfil instalou — o único custo do modo que não é evidente.
+// checkStrictCost warns when strict mode is turning off skills the profile
+// itself installed — the mode's only cost that is not obvious.
 func checkStrictCost(r *report, store *profile.Store, name string) {
 	if !store.Strict(name) {
 		return
@@ -392,13 +397,13 @@ func checkStrictCost(r *report, store *profile.Store, name string) {
 	if err != nil || len(skills) == 0 {
 		return
 	}
-	r.warn("%s: modo estrito ignora %s de .agents/skills", name,
+	r.warn("%s: strict mode ignores %s from .agents/skills", name,
 		count(len(skills), "skill", "skills"))
 	r.detail("%s", strings.Join(skills, ", "))
-	r.detail("mova-as para skills/ do perfil, ou desligue o modo estrito")
+	r.detail("move them into the profile's skills/, or turn strict mode off")
 }
 
-// countKinds devolve a contagem de cada tipo já formatada ("4 agentes").
+// countKinds returns each kind's count already formatted ("4 agents").
 func countKinds(profileDir string) ([]string, error) {
 	out := make([]string, 0, len(profile.AllKinds))
 	for _, k := range profile.AllKinds {

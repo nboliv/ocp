@@ -1,11 +1,11 @@
 package cli
 
-// Saída em JSON.
+// JSON output.
 //
-// Todo comando de leitura aceita --json. A saída legível é feita para os olhos
-// e muda quando melhora; o JSON é um contrato com scripts, statuslines e com o
-// próprio shell de quem automatiza o ocp. Manter os dois lado a lado evita que
-// alguém tenha que reparsear tabelas alinhadas com tabwriter.
+// Every read-only command accepts --json. The human-readable output is made for
+// the eyes and changes whenever it gets better; the JSON is a contract with
+// scripts, statuslines and the shell of whoever automates ocp. Keeping the two
+// side by side spares anyone from re-parsing tables aligned with tabwriter.
 
 import (
 	"encoding/json"
@@ -14,19 +14,19 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// writeJSON imprime v indentado e terminado em nova linha.
+// writeJSON prints v indented and terminated by a newline.
 func writeJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
 }
 
-// addJSONFlag pendura o --json no comando.
+// addJSONFlag hangs --json on the command.
 func addJSONFlag(cmd *cobra.Command, target *bool) {
-	cmd.Flags().BoolVar(target, "json", false, "saída em JSON, para scripts")
+	cmd.Flags().BoolVar(target, "json", false, "JSON output, for scripts")
 }
 
-// profileRow é a forma serializada de um perfil na lista.
+// profileRow is the serialized form of a profile in the list.
 type profileRow struct {
 	Name         string `json:"name"`
 	Current      bool   `json:"current"`
@@ -34,7 +34,7 @@ type profileRow struct {
 	DataIsolated bool   `json:"data_isolated"`
 }
 
-// profileJSON é a forma serializada de um perfil em "ocp show".
+// profileJSON is the serialized form of a profile in "ocp show".
 type profileJSON struct {
 	Name      string         `json:"name"`
 	Current   bool           `json:"current"`
@@ -47,14 +47,14 @@ type profileJSON struct {
 	Counts    map[string]int `json:"counts"`
 }
 
-// dataJSON descreve o modo de dados de um perfil.
+// dataJSON describes a profile's data mode.
 type dataJSON struct {
 	Isolated    bool     `json:"isolated"`
 	Dir         string   `json:"dir"`
 	Credentials []string `json:"credentials"`
 }
 
-// entryJSON é a forma serializada de um agente, skill, comando ou plugin.
+// entryJSON is the serialized form of an agent, skill, command or plugin.
 type entryJSON struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`

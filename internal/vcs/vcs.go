@@ -1,11 +1,11 @@
-// Package vcs responde à única pergunta que o ocp faz ao controle de versão:
-// onde o repositório começa.
+// Package vcs answers the only question ocp asks version control: where the
+// repository starts.
 //
-// Ela aparece em dois lugares que precisam concordar: a busca do vínculo de
-// projeto (.ocp, no pacote profile) e a busca de configuração de projeto que o
-// opencode faz subindo do diretório de trabalho (no pacote sandbox). As duas
-// param no mesmo teto, e é essa coincidência que faz o aviso de vazamento valer
-// exatamente onde o vínculo vale.
+// It comes up in two places that must agree: the search for the project binding
+// (.ocp, in package profile) and the search for project configuration that
+// opencode performs walking up from the working directory (in package sandbox).
+// Both stop at the same ceiling, and it is that coincidence that makes the leak
+// warning apply exactly where the binding applies.
 package vcs
 
 import (
@@ -13,12 +13,12 @@ import (
 	"path/filepath"
 )
 
-// Marker é o que marca a raiz de um repositório git.
+// Marker is what marks the root of a git repository.
 const Marker = ".git"
 
-// IsRepoRoot informa se dir contém um .git. Ele pode ser um diretório
-// (repositório comum) ou um arquivo (worktree ou submódulo), então a checagem
-// é por existência e não por tipo.
+// IsRepoRoot reports whether dir contains a .git. It may be a directory (an
+// ordinary repository) or a file (a worktree or submodule), so the check is for
+// existence rather than type.
 func IsRepoRoot(dir string) bool {
 	_, err := os.Lstat(filepath.Join(dir, Marker))
 	return err == nil

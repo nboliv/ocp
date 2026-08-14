@@ -1,16 +1,16 @@
 package cli
 
-// Uma saída, dois formatos.
+// One output, two formats.
 //
-// Todo comando de leitura tem --json, e antes cada um montava as duas saídas
-// separadamente: o "ocp show" percorria os tipos duas vezes, uma para o texto e
-// outra para o JSON, e a mesma informação sobre os dados do perfil era escrita
-// em duas funções irmãs. Duas construções do mesmo dado divergem — e o JSON é
-// contrato com quem automatiza o ocp.
+// Every read-only command has --json, and each one used to build the two
+// outputs separately: "ocp show" walked the kinds twice, once for the text and
+// once for the JSON, and the same information about a profile's data was
+// written in two sibling functions. Two constructions of the same data drift
+// apart — and the JSON is a contract with whoever automates ocp.
 //
-// Aqui o dado é montado uma vez, em uma view, e a view sabe se mostrar de dois
-// jeitos. O "ocp doctor" já fazia isso; este arquivo é o padrão dele
-// generalizado para os outros comandos.
+// Here the data is built once, into a view, and the view knows how to show
+// itself two ways. "ocp doctor" already did this; this file is its pattern
+// generalized to the other commands.
 
 import (
 	"fmt"
@@ -24,13 +24,14 @@ import (
 	"github.com/nboliv/ocp/internal/profile"
 )
 
-// view é um dado pronto que sabe se apresentar aos olhos e a um script.
+// view is finished data that knows how to present itself to the eyes and to a
+// script.
 type view interface {
 	JSON() any
 	Text(w io.Writer) error
 }
 
-// render escolhe o formato. É o fim de todo comando de leitura.
+// render picks the format. It is the end of every read-only command.
 func render(cmd *cobra.Command, asJSON bool, v view) error {
 	if asJSON {
 		return writeJSON(cmd.OutOrStdout(), v.JSON())
@@ -38,7 +39,7 @@ func render(cmd *cobra.Command, asJSON bool, v view) error {
 	return v.Text(cmd.OutOrStdout())
 }
 
-// tabRows escreve pares rótulo/valor alinhados.
+// tabRows writes aligned label/value pairs.
 func tabRows(w io.Writer, rows [][2]string) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	for _, r := range rows {
@@ -47,7 +48,7 @@ func tabRows(w io.Writer, rows [][2]string) error {
 	return tw.Flush()
 }
 
-// listView é a saída de "ocp list".
+// listView is the output of "ocp list".
 type listView struct {
 	root     string
 	current  string
@@ -83,7 +84,7 @@ func (v listView) JSON() any {
 
 func (v listView) Text(w io.Writer) error {
 	if len(v.profiles) == 0 {
-		fmt.Fprintf(w, "nenhum perfil em %s\ncrie um com: ocp new <perfil>\n", v.root)
+		fmt.Fprintf(w, "no profiles in %s\ncreate one with: ocp new <profile>\n", v.root)
 		return nil
 	}
 	for _, p := range v.profiles {
@@ -96,11 +97,11 @@ func (v listView) Text(w io.Writer) error {
 	return nil
 }
 
-// dataView descreve o modo de dados de um perfil.
+// dataView describes a profile's data mode.
 type dataView struct {
 	isolated bool
-	// dir é o XDG_DATA_HOME em uso: o do perfil quando isolado, o real quando
-	// compartilhado. Vazio quando nem o real pôde ser descoberto.
+	// dir is the XDG_DATA_HOME in use: the profile's when isolated, the real
+	// one when shared. Empty when not even the real one could be discovered.
 	dir         string
 	credentials []string
 }
@@ -114,28 +115,28 @@ func newDataView(store *profile.Store, name string) dataView {
 	return dataView{isolated: true, dir: dir, credentials: profile.CredentialsPresent(dir)}
 }
 
-// rows são as linhas do show que descrevem os dados.
+// rows are the show lines that describe the data.
 func (d dataView) rows() [][2]string {
 	if !d.isolated {
 		if d.dir == "" {
-			return [][2]string{{"dados", "compartilhados com o home real"}}
+			return [][2]string{{"data", "shared with the real home"}}
 		}
-		return [][2]string{{"dados", "compartilhados com o home real (" + d.dir + ")"}}
+		return [][2]string{{"data", "shared with the real home (" + d.dir + ")"}}
 	}
-	rows := [][2]string{{"dados", "isolados em " + d.dir}}
+	rows := [][2]string{{"data", "isolated in " + d.dir}}
 	if len(d.credentials) > 0 {
-		return append(rows, [2]string{"credenciais", strings.Join(d.credentials, ", ")})
+		return append(rows, [2]string{"credentials", strings.Join(d.credentials, ", ")})
 	}
-	return append(rows, [2]string{"credenciais", "nenhuma — autentique ao abrir o perfil"})
+	return append(rows, [2]string{"credentials", "none — authenticate when opening the profile"})
 }
 
-// kindCount é quantos itens de um tipo o perfil tem.
+// kindCount is how many items of a kind the profile has.
 type kindCount struct {
 	kind profile.Kind
 	n    int
 }
 
-// showView é a saída de "ocp show".
+// showView is the output of "ocp show".
 type showView struct {
 	name          string
 	current       bool
@@ -143,8 +144,8 @@ type showView struct {
 	shadow        string
 	shadowMounted bool
 	strict        bool
-	// strictSkills são as skills de .agents que o modo estrito desliga junto
-	// com as de fora — o único custo do modo que não é evidente.
+	// strictSkills are the .agents skills that strict mode turns off along with
+	// the external ones — the mode's only cost that is not obvious.
 	strictSkills []string
 	bin          string
 	data         dataView
@@ -177,7 +178,7 @@ func newShowView(store *profile.Store, name string) (showView, error) {
 		v.shadowMounted = true
 	}
 	if v.strict {
-		// Falhar em contar as skills não pode derrubar o show.
+		// Failing to count the skills must not bring the show down.
 		if skills, err := profile.ListAgentSkills(dir); err == nil {
 			v.strictSkills = skills
 		}
@@ -217,48 +218,48 @@ func (v showView) JSON() any {
 func (v showView) Text(w io.Writer) error {
 	title := v.name
 	if v.current {
-		title += "  (perfil atual)"
+		title += "  (current profile)"
 	}
 	rows := [][2]string{
-		{"perfil", title},
-		{"diretório", v.dir},
-		{"HOME sombra", v.shadowRow()},
+		{"profile", title},
+		{"directory", v.dir},
+		{"shadow HOME", v.shadowRow()},
 	}
 	rows = append(rows, v.data.rows()...)
-	rows = append(rows, [2]string{"modo estrito", v.strictRow()})
+	rows = append(rows, [2]string{"strict mode", v.strictRow()})
 	if v.bin != "" {
-		rows = append(rows, [2]string{"binário", v.bin})
+		rows = append(rows, [2]string{"binary", v.bin})
 	}
-	rows = append(rows, [2]string{"agente padrão", v.agent})
+	rows = append(rows, [2]string{"default agent", v.agent})
 	for _, c := range v.counts {
 		rows = append(rows, [2]string{textFor(c.kind).plural, fmt.Sprintf("%d", c.n)})
 	}
 	return tabRows(w, rows)
 }
 
-// shadowRow descreve o HOME sombra. Ele não existir é normal: o sandbox é
-// montado no primeiro launch e remontado a cada um.
+// shadowRow describes the shadow HOME. Its absence is normal: the sandbox is
+// built on the first launch and rebuilt on every one.
 func (v showView) shadowRow() string {
 	if v.shadowMounted {
 		return v.shadow
 	}
-	return v.shadow + "  (montado no primeiro uso)"
+	return v.shadow + "  (built on first use)"
 }
 
-// strictRow descreve o modo estrito, dizendo o que ele custa quando o perfil
-// tem skills em .agents — que é justamente o que ele desliga sem distinguir.
+// strictRow describes strict mode, saying what it costs when the profile has
+// skills in .agents — which is exactly what it turns off indiscriminately.
 func (v showView) strictRow() string {
 	if !v.strict {
-		return "desligado (o opencode ainda lê .claude, .agents e .opencode do cwd)"
+		return "off (opencode still reads .claude, .agents and .opencode from the cwd)"
 	}
-	state := "ligado (ignora .claude, .agents e .opencode do cwd)"
+	state := "on (ignores .claude, .agents and .opencode from the cwd)"
 	if n := len(v.strictSkills); n > 0 {
-		state += fmt.Sprintf(" — %s em .agents/skills não carregam", count(n, "skill", "skills"))
+		state += fmt.Sprintf(" — %s in .agents/skills will not load", count(n, "skill", "skills"))
 	}
 	return state
 }
 
-// entriesView é a saída de "ocp <tipo> <perfil>".
+// entriesView is the output of "ocp <kind> <profile>".
 type entriesView struct {
 	kind       profile.Kind
 	profileDir string
@@ -266,7 +267,7 @@ type entriesView struct {
 }
 
 func (v entriesView) JSON() any {
-	// Slice não-nil: um perfil vazio serializa como [], não null.
+	// A non-nil slice: an empty profile serializes as [], not null.
 	rows := make([]entryJSON, 0, len(v.entries))
 	for _, e := range v.entries {
 		rows = append(rows, entryJSON{
@@ -281,7 +282,7 @@ func (v entriesView) JSON() any {
 func (v entriesView) Text(w io.Writer) error {
 	t := textFor(v.kind)
 	if len(v.entries) == 0 {
-		fmt.Fprintf(w, "%s %s em %s\n", t.none(), t.singular, v.profileDir)
+		fmt.Fprintf(w, "no %s in %s\n", t.plural, v.profileDir)
 		return nil
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)

@@ -16,14 +16,14 @@ func newImportCmd(env *Env) *cobra.Command {
 	)
 
 	cmd := &cobra.Command{
-		Use:   "import <perfil>",
-		Short: "Cria um perfil a partir da configuração global do OpenCode",
-		Long: "Copia a configuração global do OpenCode (~/.config/opencode, ou o\n" +
-			"diretório indicado por --from) para um novo perfil.\n\n" +
-			"node_modules e .git são ignorados: o OpenCode reinstala as dependências\n" +
-			"dos plugins sozinho, e copiá-las custa vários MB por perfil.\n\n" +
-			"Com --isolate-data o perfil também ganha credenciais, sessões e histórico\n" +
-			"próprios, herdando o login que já está no home real.",
+		Use:   "import <profile>",
+		Short: "Create a profile from OpenCode's global configuration",
+		Long: "Copies OpenCode's global configuration (~/.config/opencode, or the\n" +
+			"directory given by --from) into a new profile.\n\n" +
+			"node_modules and .git are skipped: OpenCode reinstalls the plugins'\n" +
+			"dependencies by itself, and copying them costs several MB per profile.\n\n" +
+			"With --isolate-data the profile also gets credentials, sessions and a\n" +
+			"history of its own, inheriting the login already in the real home.",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -42,13 +42,14 @@ func newImportCmd(env *Env) *cobra.Command {
 				return err
 			}
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "perfil %q importado de %s para %s\n", args[0], src, dir)
+			fmt.Fprintf(out, "profile %q imported from %s into %s\n", args[0], src, dir)
 			if len(skipped) > 0 {
-				fmt.Fprintf(out, "ignorado: %s\n", strings.Join(skipped, ", "))
+				fmt.Fprintf(out, "skipped: %s\n", strings.Join(skipped, ", "))
 			}
 
-			// Importar é copiar o que já existe: as credenciais do home real
-			// vêm junto, senão o perfil importado abriria deslogado.
+			// Importing is copying what already exists: the real home's
+			// credentials come along, or else the imported profile would open
+			// logged out.
 			srcData, err := profile.DefaultDataHome()
 			if err != nil {
 				return err
@@ -59,12 +60,12 @@ func newImportCmd(env *Env) *cobra.Command {
 			}
 			printLines(out, "", lines)
 
-			fmt.Fprintf(out, "\nabra com: ocp %s\n", args[0])
+			fmt.Fprintf(out, "\nopen it with: ocp %s\n", args[0])
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&from, "from", "",
-		"diretório de origem (padrão: a configuração global do OpenCode)")
+		"source directory (default: OpenCode's global configuration)")
 	addProfileOptsFlags(cmd, &opts, false)
 	return cmd
 }
@@ -73,19 +74,20 @@ func newRemoveCmd(env *Env) *cobra.Command {
 	var force, dryRun bool
 
 	cmd := &cobra.Command{
-		Use:     "rm <perfil>...",
+		Use:     "rm <profile>...",
 		Aliases: []string{"remove", "delete"},
-		Short:   "Remove perfis inteiros",
-		Long: "Apaga o diretório do perfil e o HOME sombra usado para isolá-lo.\n" +
-			"Perfis com dados isolados perdem junto as credenciais, as sessões e o\n" +
-			"histórico — que só existem ali. Pede confirmação, a menos que -f seja\n" +
-			"passado.\n\n" +
-			"Use --dry-run para ver o que seria apagado sem apagar nada — é a forma\n" +
-			"de conferir em script, onde não há confirmação interativa.",
+		Short:   "Remove whole profiles",
+		Long: "Deletes the profile directory and the shadow HOME used to isolate it.\n" +
+			"Profiles with isolated data also lose the credentials, the sessions and\n" +
+			"the history — which exist only there. It asks for confirmation, unless\n" +
+			"-f is passed.\n\n" +
+			"Use --dry-run to see what would be deleted without deleting anything — it\n" +
+			"is the way to check from a script, where there is no interactive\n" +
+			"confirmation.",
 		Args:              cobra.MinimumNArgs(1),
 		ValidArgsFunction: CompleteProfiles(-1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			// Resolve tudo antes de apagar qualquer coisa.
+			// Resolve everything before deleting anything.
 			targets := make([]string, 0, len(args))
 			for _, name := range args {
 				dir, err := env.Store.Resolve(name)
@@ -93,11 +95,11 @@ func newRemoveCmd(env *Env) *cobra.Command {
 					return err
 				}
 				targets = append(targets, dir)
-				// Os dados isolados são o único conteúdo insubstituível de um
-				// perfil, então aparecem na confirmação com todas as letras.
+				// The isolated data is a profile's only irreplaceable content,
+				// so it shows up in the confirmation spelled out.
 				if env.Store.DataIsolated(name) {
 					targets = append(targets, env.Store.DataPath(name)+
-						"  (credenciais, sessões e histórico do perfil)")
+						"  (the profile's credentials, sessions and history)")
 				}
 			}
 
@@ -107,9 +109,9 @@ func newRemoveCmd(env *Env) *cobra.Command {
 				Force:   force,
 				Header: func(_ int, hypothetical bool) string {
 					if hypothetical {
-						return "seria apagado:"
+						return "would be deleted:"
 					}
-					return "o seguinte será apagado:"
+					return "the following will be deleted:"
 				},
 			}
 			ok, err := op.confirm(cmd)
@@ -123,7 +125,7 @@ func newRemoveCmd(env *Env) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				fmt.Fprintf(out, "perfil %q removido (%s)\n", name, dir)
+				fmt.Fprintf(out, "profile %q removed (%s)\n", name, dir)
 			}
 			return nil
 		},
@@ -140,12 +142,13 @@ func newClearCmd(env *Env) *cobra.Command {
 	)
 
 	cmd := &cobra.Command{
-		Use:   "clear <perfil>",
-		Short: "Remove as configurações de um perfil, mantendo o perfil",
-		Long: "Apaga agentes, skills, comandos e plugins do perfil, preservando o\n" +
-			"diretório e o opencode.json. Use --only para limitar a alguns tipos:\n\n" +
+		Use:   "clear <profile>",
+		Short: "Remove a profile's configuration, keeping the profile",
+		Long: "Deletes the profile's agents, skills, commands and plugins, preserving\n" +
+			"the directory and the opencode.json. Use --only to limit it to some\n" +
+			"kinds:\n\n" +
 			"  ocp clear backend --only skills,plugins\n\n" +
-			"Para apagar o perfil inteiro, use \"ocp rm\".",
+			"To delete the whole profile, use \"ocp rm\".",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: CompleteProfiles(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -158,7 +161,7 @@ func newClearCmd(env *Env) *cobra.Command {
 				return err
 			}
 
-			// Mostra o que será apagado antes de perguntar.
+			// Show what will be deleted before asking.
 			var doomed []profile.Entry
 			for _, k := range kinds {
 				entries, err := profile.List(dir, k)
@@ -170,7 +173,7 @@ func newClearCmd(env *Env) *cobra.Command {
 
 			out := cmd.OutOrStdout()
 			if len(doomed) == 0 {
-				fmt.Fprintf(out, "nada a remover em %s\n", dir)
+				fmt.Fprintf(out, "nothing to remove in %s\n", dir)
 				return nil
 			}
 			targets := make([]string, 0, len(doomed))
@@ -182,12 +185,12 @@ func newClearCmd(env *Env) *cobra.Command {
 				DryRun:  dryRun,
 				Force:   force,
 				Header: func(n int, hypothetical bool) string {
-					verb := pluralize(n, "será", "serão")
+					verb := "will be deleted"
 					if hypothetical {
-						verb = pluralize(n, "seria", "seriam")
+						verb = "would be deleted"
 					}
-					return fmt.Sprintf("%d %s de %q %s apagad%s:", n,
-						pluralize(n, "item", "itens"), args[0], verb, pluralize(n, "o", "os"))
+					return fmt.Sprintf("%d %s from %q %s:", n,
+						pluralize(n, "item", "items"), args[0], verb)
 				},
 			}
 			ok, err := op.confirm(cmd)
@@ -199,19 +202,18 @@ func newClearCmd(env *Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "%d %s removid%s de %q\n", len(removed),
-				pluralize(len(removed), "item", "itens"),
-				pluralize(len(removed), "o", "os"), args[0])
+			fmt.Fprintf(out, "%d %s removed from %q\n", len(removed),
+				pluralize(len(removed), "item", "items"), args[0])
 			return nil
 		},
 	}
 	addDestructiveFlags(cmd, &force, &dryRun)
 	cmd.Flags().StringSliceVar(&selected, "only", nil,
-		"limita aos tipos indicados: agents, skills, commands, plugins")
+		"limit it to the given kinds: agents, skills, commands, plugins")
 	return cmd
 }
 
-// parseKinds converte a lista de --only em Kinds; vazio significa todos.
+// parseKinds converts the --only list into Kinds; empty means all of them.
 func parseKinds(values []string) ([]profile.Kind, error) {
 	if len(values) == 0 {
 		return profile.AllKinds, nil

@@ -10,51 +10,52 @@ import (
 	"github.com/nboliv/ocp/internal/profile"
 )
 
-// Com o ambiente vindo do checkCtx, cada checagem roda sozinha: dá para
-// descrever o diretório de trabalho e o home em vez de mudar os do processo de
-// teste, que é global e não sobrevive a testes em paralelo.
-func TestChecagensRodamIsoladas(t *testing.T) {
+// With the environment coming from checkCtx, each check runs on its own: the
+// working directory and the home can be described instead of changed on the
+// test process, which is global and does not survive parallel tests.
+func TestChecksRunInIsolation(t *testing.T) {
 	h := newHarness(t)
 	h.seed("backend")
 
-	t.Run("cwd dentro do home sem repositório vaza", func(t *testing.T) {
+	t.Run("a cwd inside the home with no repository leaks", func(t *testing.T) {
 		home := t.TempDir()
-		// O opencode subiria daqui até o home e o trataria como projeto.
+		// opencode would walk up from here to the home and treat it as the
+		// project.
 		if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		dentro := filepath.Join(home, "sem-repo")
-		if err := os.MkdirAll(dentro, 0o755); err != nil {
+		inside := filepath.Join(home, "no-repo")
+		if err := os.MkdirAll(inside, 0o755); err != nil {
 			t.Fatal(err)
 		}
 
 		r := &report{}
-		checkCwd(&checkCtx{Store: h.store, Cwd: dentro, RealHome: home}, r)
+		checkCwd(&checkCtx{Store: h.store, Cwd: inside, RealHome: home}, r)
 		if r.warns != 1 {
-			t.Fatalf("avisos = %d, quer 1: %+v", r.warns, r.checks)
+			t.Fatalf("warnings = %d, want 1: %+v", r.warns, r.checks)
 		}
-		if !strings.Contains(r.checks[0].Message, "raiz do projeto") {
-			t.Errorf("aviso = %q", r.checks[0].Message)
+		if !strings.Contains(r.checks[0].Message, "project root") {
+			t.Errorf("warning = %q", r.checks[0].Message)
 		}
 	})
 
-	t.Run("cwd fora do home não vaza", func(t *testing.T) {
+	t.Run("a cwd outside the home does not leak", func(t *testing.T) {
 		r := &report{}
 		checkCwd(&checkCtx{Store: h.store, Cwd: t.TempDir(), RealHome: t.TempDir()}, r)
 		if r.warns != 0 || r.fails != 0 {
-			t.Errorf("checagem reclamou de um cwd fora do home: %+v", r.checks)
+			t.Errorf("the check complained about a cwd outside the home: %+v", r.checks)
 		}
 	})
 
-	t.Run("sem cwd a checagem não roda", func(t *testing.T) {
+	t.Run("without a cwd the check does not run", func(t *testing.T) {
 		r := &report{}
 		checkCwd(&checkCtx{Store: h.store}, r)
 		if len(r.checks) != 0 {
-			t.Errorf("checagem opinou sem saber onde está: %+v", r.checks)
+			t.Errorf("the check had an opinion without knowing where it is: %+v", r.checks)
 		}
 	})
 
-	t.Run("checkRoot publica os perfis para as seguintes", func(t *testing.T) {
+	t.Run("checkRoot publishes the profiles for the following checks", func(t *testing.T) {
 		c := &checkCtx{Store: h.store}
 		checkRoot(c, &report{})
 		if len(c.Names) != 1 || c.Names[0] != "backend" {
@@ -63,72 +64,72 @@ func TestChecagensRodamIsoladas(t *testing.T) {
 	})
 }
 
-func TestDoctorInstalacaoSa(t *testing.T) {
+func TestDoctorHealthyInstall(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
 	h.seed("backend")
 
 	out, err := h.run("doctor")
 	if err != nil {
-		t.Fatalf("doctor reprovou uma instalação sã: %v\n%s", err, out)
+		t.Fatalf("doctor failed a healthy install: %v\n%s", err, out)
 	}
-	if strings.Contains(out, "[erro") {
+	if strings.Contains(out, "[error") {
 		t.Errorf("doctor = %q", out)
 	}
-	for _, want := range []string{"opencode em ", "1 perfil em ", "backend", "dados compartilhados"} {
+	for _, want := range []string{"opencode at ", "1 profile in ", "backend", "shared data"} {
 		if !strings.Contains(out, want) {
-			t.Errorf("doctor = %q, faltou %q", out, want)
+			t.Errorf("doctor = %q, missing %q", out, want)
 		}
 	}
 }
 
-func TestDoctorSemPerfis(t *testing.T) {
+func TestDoctorWithoutProfiles(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
 
 	out, err := h.run("doctor")
 	if err != nil {
-		t.Fatalf("não ter perfis não é erro: %v", err)
+		t.Fatalf("having no profiles is not an error: %v", err)
 	}
-	if !strings.Contains(out, "[aviso") || !strings.Contains(out, "ocp new") {
+	if !strings.Contains(out, "[warn") || !strings.Contains(out, "ocp new") {
 		t.Errorf("doctor = %q", out)
 	}
 }
 
-func TestDoctorSemOBinario(t *testing.T) {
+func TestDoctorWithoutTheBinary(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
 	h.mustRun("new", "backend")
-	t.Setenv(launch.EnvBin, "/nao/existe/opencode")
+	t.Setenv(launch.EnvBin, "/does/not/exist/opencode")
 
 	out, err := h.run("doctor")
 	if err == nil {
-		t.Fatal("doctor deveria reprovar sem o binário")
+		t.Fatal("doctor should fail without the binary")
 	}
-	if !strings.Contains(out, "[erro") {
+	if !strings.Contains(out, "[error") {
 		t.Errorf("doctor = %q", out)
 	}
-	if !strings.Contains(err.Error(), "1 erro") {
-		t.Errorf("resumo = %q", err.Error())
+	if !strings.Contains(err.Error(), "1 error") {
+		t.Errorf("summary = %q", err.Error())
 	}
 }
 
-func TestDoctorDetectaJSONInvalido(t *testing.T) {
+func TestDoctorDetectsInvalidJSON(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
 	h.mustRun("new", "backend")
-	write(t, filepath.Join(h.store.Path("backend"), profile.ConfigFile), "{quebrado")
+	write(t, filepath.Join(h.store.Path("backend"), profile.ConfigFile), "{broken")
 
 	out, err := h.run("doctor")
 	if err == nil {
-		t.Fatal("doctor deveria reprovar com opencode.json inválido")
+		t.Fatal("doctor should fail with an invalid opencode.json")
 	}
-	if !strings.Contains(out, "[erro") || !strings.Contains(out, "backend") {
+	if !strings.Contains(out, "[error") || !strings.Contains(out, "backend") {
 		t.Errorf("doctor = %q", out)
 	}
 }
 
-func TestDoctorAvisaSobrePerfilSemConfig(t *testing.T) {
+func TestDoctorWarnsAboutProfileWithoutConfig(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
 	h.mustRun("new", "backend")
@@ -138,62 +139,62 @@ func TestDoctorAvisaSobrePerfilSemConfig(t *testing.T) {
 
 	out, err := h.run("doctor")
 	if err != nil {
-		t.Fatalf("um perfil sem opencode.json é aviso, não erro: %v", err)
+		t.Fatalf("a profile without opencode.json is a warning, not an error: %v", err)
 	}
-	if !strings.Contains(out, "sem "+profile.ConfigFile) {
+	if !strings.Contains(out, "no "+profile.ConfigFile) {
 		t.Errorf("doctor = %q", out)
 	}
 }
 
-func TestDoctorAvisaDadosIsoladosSemCredencial(t *testing.T) {
+func TestDoctorWarnsAboutIsolatedDataWithoutCredentials(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
-	h.mustRun("new", "trabalho", "--isolate-data")
+	h.mustRun("new", "work", "--isolate-data")
 
 	out, err := h.run("doctor")
 	if err != nil {
-		t.Fatalf("falta de credencial é aviso, não erro: %v", err)
+		t.Fatalf("missing credentials are a warning, not an error: %v", err)
 	}
-	if !strings.Contains(out, "ainda sem credenciais") {
+	if !strings.Contains(out, "still without credentials") {
 		t.Errorf("doctor = %q", out)
 	}
 
-	// Com credencial o aviso some.
-	write(t, filepath.Join(h.store.DataPath("trabalho"), "opencode", "auth.json"), "{}")
+	// With a credential the warning goes away.
+	write(t, filepath.Join(h.store.DataPath("work"), "opencode", "auth.json"), "{}")
 	out = h.mustRun("doctor")
-	if strings.Contains(out, "ainda sem credenciais") {
+	if strings.Contains(out, "still without credentials") {
 		t.Errorf("doctor = %q", out)
 	}
-	if !strings.Contains(out, "dados isolados em") {
+	if !strings.Contains(out, "data isolated in") {
 		t.Errorf("doctor = %q", out)
 	}
 }
 
-func TestDoctorDetectaOrfaos(t *testing.T) {
+func TestDoctorDetectsOrphans(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
-	h.mustRun("new", "trabalho", "--isolate-data")
+	h.mustRun("new", "work", "--isolate-data")
 	h.mustRun("new", "backend")
-	dados := h.store.DataPath("trabalho")
+	data := h.store.DataPath("work")
 
-	// Um "rm -rf" no perfil, por fora do ocp.
-	if err := os.RemoveAll(h.store.Path("trabalho")); err != nil {
+	// An "rm -rf" on the profile, outside ocp.
+	if err := os.RemoveAll(h.store.Path("work")); err != nil {
 		t.Fatal(err)
 	}
 
 	out, err := h.run("doctor")
 	if err != nil {
-		t.Fatalf("órfão é aviso, não erro: %v", err)
+		t.Fatalf("an orphan is a warning, not an error: %v", err)
 	}
-	if !strings.Contains(out, dados) || !strings.Contains(out, "não existem mais") {
+	if !strings.Contains(out, data) || !strings.Contains(out, "no longer exist") {
 		t.Errorf("doctor = %q", out)
 	}
-	if !strings.Contains(out, "credenciais") {
-		t.Errorf("doctor deveria explicar por que o órfão importa: %q", out)
+	if !strings.Contains(out, "credentials") {
+		t.Errorf("doctor should explain why the orphan matters: %q", out)
 	}
 }
 
-func TestDoctorAvisaPerfilAtualInexistente(t *testing.T) {
+func TestDoctorWarnsAboutMissingCurrentProfile(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
 	h.mustRun("new", "backend")
@@ -204,9 +205,9 @@ func TestDoctorAvisaPerfilAtualInexistente(t *testing.T) {
 
 	out, err := h.run("doctor")
 	if err != nil {
-		t.Fatalf("erro inesperado: %v\n%s", err, out)
+		t.Fatalf("unexpected error: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "não existe mais") {
+	if !strings.Contains(out, "no longer exists") {
 		t.Errorf("doctor = %q", out)
 	}
 }

@@ -1,19 +1,19 @@
-// Package term fala com o terminal em que o ocp está rodando.
+// Package term talks to the terminal ocp is running in.
 package term
 
-// Identificação da janela.
+// Window identification.
 //
-// Saber em qual perfil se está é o problema que o OPENCODE_PROFILE resolve para
-// plugins e prompts de shell — mas não para os olhos de quem tem quatro abas
-// abertas. Renomear a janela resolve para os olhos.
+// Knowing which profile you are in is the problem OPENCODE_PROFILE solves for
+// plugins and shell prompts — but not for the eyes of someone with four tabs
+// open. Renaming the window solves it for the eyes.
 //
-// Onde renomear importa: o opencode escreve o próprio título de terminal
-// enquanto roda (é o que a OPENCODE_DISABLE_TERMINAL_TITLE desliga), então um
-// título escrito pelo ocp antes do exec seria substituído logo em seguida. Já o
-// nome da janela do tmux é outro canal: definido por comando, ele desliga o
-// automatic-rename daquela janela e sobrevive ao que o opencode escreve. Por
-// isso o tmux é o caminho principal, e o título ANSI só o melhor esforço para
-// quem não usa tmux.
+// Where to rename matters: opencode writes its own terminal title while it runs
+// (that is what OPENCODE_DISABLE_TERMINAL_TITLE turns off), so a title written
+// by ocp before the exec would be replaced right afterwards. The tmux window
+// name, on the other hand, is a different channel: set by command, it disables
+// automatic-rename for that window and survives whatever opencode writes. Hence
+// tmux is the primary path, and the ANSI title only a best effort for people
+// who do not use tmux.
 
 import (
 	"fmt"
@@ -22,32 +22,33 @@ import (
 	"os/exec"
 )
 
-// EnvNoRename desliga a renomeação da janela.
+// EnvNoRename turns window renaming off.
 const EnvNoRename = "OCP_NO_RENAME"
 
-// RenameWindow identifica a janela com o nome do perfil.
+// RenameWindow labels the window with the profile name.
 //
-// É tudo melhor esforço: qualquer falha é silenciosa, porque renomear a janela
-// jamais pode impedir o perfil de abrir.
+// It is all best effort: any failure is silent, because renaming the window
+// must never keep the profile from opening.
 func RenameWindow(w io.Writer, name string, enabled bool) {
 	if !enabled || os.Getenv(EnvNoRename) != "" {
 		return
 	}
 	if os.Getenv("TMUX") != "" {
-		// Ignoramos o erro de propósito: sem tmux no PATH não há o que fazer.
+		// The error is ignored on purpose: without tmux on PATH there is
+		// nothing to be done.
 		_ = exec.Command("tmux", "rename-window", name).Run()
 		return
 	}
 	if !isTerminal(w) {
-		// Fora de um terminal a sequência viraria lixo na saída de quem for
-		// consumir o stdout do ocp.
+		// Outside a terminal the escape sequence would become garbage in the
+		// output of whoever consumes ocp's stdout.
 		return
 	}
-	// OSC 2: define o título da janela.
+	// OSC 2: set the window title.
 	fmt.Fprintf(w, "\033]2;%s\007", name)
 }
 
-// isTerminal informa se w é um terminal de verdade.
+// isTerminal reports whether w is a real terminal.
 func isTerminal(w io.Writer) bool {
 	f, ok := w.(*os.File)
 	if !ok {

@@ -1,11 +1,12 @@
 package cli
 
-// Texto em português.
+// User-facing wording.
 //
-// Rótulos, concordância e as frases que dependem do tipo moram aqui, e não no
-// pacote profile: são a única parte do ocp que mudaria se o idioma mudasse. O
-// domínio carrega dados — profile.EntriesNotFoundError diz quais nomes faltam,
-// não como contar isso a alguém — e esta camada os transforma em frases.
+// Labels, pluralization and the sentences that depend on a kind live here, and
+// not in package profile: they are the only part of ocp that would change if
+// the language changed. The domain carries data — profile.EntriesNotFoundError
+// says which names are missing, not how to tell someone about it — and this
+// layer turns that into sentences.
 
 import (
 	"errors"
@@ -15,21 +16,19 @@ import (
 	"github.com/nboliv/ocp/internal/profile"
 )
 
-// kindText são os rótulos de um tipo de configuração.
+// kindText holds the labels of a configuration kind.
 type kindText struct {
 	singular string
 	plural   string
-	// feminine muda a concordância: "nenhuma skill", "nenhum agente".
-	feminine bool
 }
 
-// kindTexts dá nome aos tipos declarados em profile.AllKinds. Um tipo novo
-// aparece aqui com uma linha; sem ela, as mensagens saem com o identificador do
-// tipo — feio, mas não quebra nada.
+// kindTexts names the kinds declared in profile.AllKinds. A new kind shows up
+// here with one line; without it, the messages come out with the kind's
+// identifier — ugly, but nothing breaks.
 var kindTexts = map[profile.Kind]kindText{
-	profile.KindAgent:   {singular: "agente", plural: "agentes"},
-	profile.KindSkill:   {singular: "skill", plural: "skills", feminine: true},
-	profile.KindCommand: {singular: "comando", plural: "comandos"},
+	profile.KindAgent:   {singular: "agent", plural: "agents"},
+	profile.KindSkill:   {singular: "skill", plural: "skills"},
+	profile.KindCommand: {singular: "command", plural: "commands"},
 	profile.KindPlugin:  {singular: "plugin", plural: "plugins"},
 }
 
@@ -40,55 +39,29 @@ func textFor(k profile.Kind) kindText {
 	return kindText{singular: string(k), plural: string(k)}
 }
 
-// agree concorda um adjetivo com o gênero do tipo: agree("removid") devolve
-// "removida" para skills e "removido" para o resto.
-func (t kindText) agree(stem string) string {
-	if t.feminine {
-		return stem + "a"
-	}
-	return stem + "o"
-}
-
-// none devolve "nenhuma" para skills e "nenhum" para o resto.
-func (t kindText) none() string {
-	if t.feminine {
-		return "nenhuma"
-	}
-	return "nenhum"
-}
-
-// the enumera o tipo com artigo: "as skills", "os agentes".
-func (t kindText) the() string {
-	if t.feminine {
-		return "as " + t.plural
-	}
-	return "os " + t.plural
-}
-
-// n concorda o número com o tipo: "1 skill", "3 skills".
+// n agrees the number with the kind: "1 skill", "3 skills".
 func (t kindText) n(count int) string {
 	return fmt.Sprintf("%d %s", count, pluralize(count, t.singular, t.plural))
 }
 
-// describe traduz os erros que o domínio devolve como dados para a mensagem
-// que o usuário vê. Erros de outro tipo passam intactos.
+// describe turns the errors the domain returns as data into the message the
+// user sees. Errors of any other type pass through untouched.
 func describe(err error) error {
 	var missing *profile.EntriesNotFoundError
 	if !errors.As(err, &missing) {
 		return err
 	}
 	t := textFor(missing.Kind)
-	msg := fmt.Sprintf("%s não %s: %s",
-		t.singular, t.agree("encontrad"), strings.Join(missing.Missing, ", "))
+	msg := fmt.Sprintf("%s not found: %s", t.singular, strings.Join(missing.Missing, ", "))
 
 	if len(missing.Available) == 0 {
-		return fmt.Errorf("%s\n%s %s neste perfil", msg, t.none(), t.singular)
+		return fmt.Errorf("%s\nno %s in this profile", msg, t.plural)
 	}
-	return fmt.Errorf("%s\n%s disponíveis:\n  %s",
+	return fmt.Errorf("%s\navailable %s:\n  %s",
 		msg, t.plural, strings.Join(missing.Available, "\n  "))
 }
 
-// capitalize sobe a primeira letra, para quando a frase começa com um rótulo.
+// capitalize raises the first letter, for when a sentence starts with a label.
 func capitalize(s string) string {
 	if s == "" {
 		return s
@@ -103,7 +76,7 @@ func pluralize(n int, singular, plural string) string {
 	return plural
 }
 
-// count formata "1 perfil" / "3 perfis".
+// count formats "1 profile" / "3 profiles".
 func count(n int, singular, plural string) string {
 	return fmt.Sprintf("%d %s", n, pluralize(n, singular, plural))
 }

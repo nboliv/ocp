@@ -1,5 +1,5 @@
-// Package profile implementa a resolução, listagem, criação e clonagem dos
-// perfis de configuração do OpenCode gerenciados pelo ocp.
+// Package profile implements resolution, listing, creation and cloning of the
+// OpenCode configuration profiles ocp manages.
 package profile
 
 import (
@@ -17,45 +17,47 @@ import (
 )
 
 const (
-	// EnvProfilesDir é a variável que sobrescreve o diretório raiz dos perfis.
+	// EnvProfilesDir is the variable that overrides the profiles root
+	// directory.
 	EnvProfilesDir = "OCP_PROFILES_DIR"
-	// EnvConfigDir é a variável lida pelo próprio OpenCode para descobrir
-	// onde estão agent/, skills/, plugin/ e opencode.json.
+	// EnvConfigDir is the variable OpenCode itself reads to discover where
+	// agent/, skills/, plugin/ and opencode.json live.
 	EnvConfigDir = "OPENCODE_CONFIG_DIR"
-	// EnvProfile carrega o nome do perfil em execução. O OpenCode não a lê: ela
-	// existe para plugins, statusline e prompt de shell saberem onde estão.
+	// EnvProfile carries the name of the running profile. OpenCode does not
+	// read it: it exists so that plugins, statuslines and shell prompts know
+	// where they are.
 	EnvProfile = "OPENCODE_PROFILE"
 
-	// AgentDir, SkillsDir, CommandDir e PluginDir são os subdiretórios criados
-	// pelo "ocp new". O OpenCode também lê as variantes singular/plural de cada
-	// um — ver Kind.Dirs.
+	// AgentDir, SkillsDir, CommandDir and PluginDir are the subdirectories
+	// created by "ocp new". OpenCode also reads the singular/plural variants of
+	// each one — see Kind.Dirs.
 	AgentDir   = "agent"
 	SkillsDir  = "skills"
 	CommandDir = "command"
 	PluginDir  = "plugin"
 
-	// ConfigFile é o arquivo de configuração principal de um perfil.
+	// ConfigFile is a profile's main configuration file.
 	ConfigFile = "opencode.json"
-	// SkillFile é o manifesto de cada skill.
+	// SkillFile is the manifest of each skill.
 	SkillFile = "SKILL.md"
 
 	currentFile = ".current"
-	// homesDir guarda os HOMEs sombra usados para isolar cada perfil.
+	// homesDir holds the shadow HOMEs used to isolate each profile.
 	homesDir = ".homes"
 )
 
-// Permissões dos arquivos e diretórios que o ocp cria.
+// Permissions for the files and directories ocp creates.
 //
-// privatePerm vale para o que é do usuário e de mais ninguém: o HOME sombra e
-// os dados isolados, onde ficam as credenciais.
+// privatePerm applies to what belongs to the user and to nobody else: the
+// shadow HOME and the isolated data, where the credentials live.
 const (
 	dirPerm     = 0o755
 	privatePerm = 0o700
 	filePerm    = 0o644
 )
 
-// NotFoundError é retornado quando um perfil não existe. Ele carrega a lista
-// de perfis disponíveis para servir de sugestão ao usuário.
+// NotFoundError is returned when a profile does not exist. It carries the list
+// of available profiles to serve as a suggestion to the user.
 type NotFoundError struct {
 	Name      string
 	Root      string
@@ -64,43 +66,43 @@ type NotFoundError struct {
 
 func (e *NotFoundError) Error() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "perfil %q não encontrado em %s", e.Name, e.Root)
+	fmt.Fprintf(&b, "profile %q not found in %s", e.Name, e.Root)
 	if len(e.Available) == 0 {
-		b.WriteString("\nnenhum perfil disponível — crie um com: ocp new <perfil>")
+		b.WriteString("\nno profiles available — create one with: ocp new <profile>")
 		return b.String()
 	}
-	b.WriteString("\nperfis disponíveis:")
+	b.WriteString("\navailable profiles:")
 	for _, n := range e.Available {
 		b.WriteString("\n  " + n)
 	}
 	return b.String()
 }
 
-// ExistsError é retornado ao tentar criar/clonar sobre um perfil existente.
+// ExistsError is returned when trying to create/clone over an existing profile.
 type ExistsError struct {
 	Name string
 	Dir  string
 }
 
 func (e *ExistsError) Error() string {
-	return fmt.Sprintf("perfil %q já existe em %s", e.Name, e.Dir)
+	return fmt.Sprintf("profile %q already exists in %s", e.Name, e.Dir)
 }
 
-// Store representa o diretório raiz que contém todos os perfis.
+// Store represents the root directory holding all the profiles.
 type Store struct {
 	Root string
 }
 
-// DefaultRoot devolve o diretório raiz dos perfis, respeitando
-// $OCP_PROFILES_DIR e caindo em ~/.config/opencode-profiles.
+// DefaultRoot returns the profiles root directory, honouring $OCP_PROFILES_DIR
+// and falling back to ~/.config/opencode-profiles.
 //
-// O XDG_CONFIG_HOME não entra aqui de propósito: a raiz dos perfis é do ocp, e
-// quem quiser movê-la tem a variável própria.
+// XDG_CONFIG_HOME deliberately stays out of this: the profiles root belongs to
+// ocp, and whoever wants to move it has a variable of their own.
 func DefaultRoot() (string, error) {
 	return xdg.Base(EnvProfilesDir, ".config", "opencode-profiles")
 }
 
-// Open cria um Store apontando para o diretório raiz padrão.
+// Open creates a Store pointing at the default root directory.
 func Open() (*Store, error) {
 	root, err := DefaultRoot()
 	if err != nil {
@@ -109,49 +111,49 @@ func Open() (*Store, error) {
 	return &Store{Root: root}, nil
 }
 
-// NewStore cria um Store para um diretório raiz específico (útil em testes).
+// NewStore creates a Store for a specific root directory (useful in tests).
 func NewStore(root string) *Store { return &Store{Root: root} }
 
-// ValidateName garante que o nome do perfil pode virar um diretório simples
-// dentro da raiz, sem escapar dela.
+// ValidateName makes sure the profile name can become a plain directory inside
+// the root, without escaping it.
 func ValidateName(name string) error {
 	if strings.TrimSpace(name) == "" {
-		return errors.New("nome de perfil vazio")
+		return errors.New("empty profile name")
 	}
 	if name != strings.TrimSpace(name) {
-		return fmt.Errorf("nome de perfil %q não pode ter espaços nas bordas", name)
+		return fmt.Errorf("profile name %q cannot have leading or trailing spaces", name)
 	}
 	if strings.HasPrefix(name, ".") {
-		return fmt.Errorf("nome de perfil %q não pode começar com ponto", name)
+		return fmt.Errorf("profile name %q cannot start with a dot", name)
 	}
 	if strings.ContainsAny(name, `/\`) || strings.ContainsRune(name, os.PathSeparator) {
-		return fmt.Errorf("nome de perfil %q não pode conter separador de caminho", name)
+		return fmt.Errorf("profile name %q cannot contain a path separator", name)
 	}
 	if name != filepath.Base(name) {
-		return fmt.Errorf("nome de perfil %q inválido", name)
+		return fmt.Errorf("invalid profile name %q", name)
 	}
 	return nil
 }
 
-// Path devolve o caminho absoluto (não necessariamente existente) do perfil.
+// Path returns the absolute path of the profile (which need not exist).
 func (s *Store) Path(name string) string {
 	return filepath.Join(s.Root, name)
 }
 
-// HomePath devolve o caminho do HOME sombra usado para isolar o perfil.
+// HomePath returns the path of the shadow HOME used to isolate the profile.
 func (s *Store) HomePath(name string) string {
 	return filepath.Join(s.Root, homesDir, name)
 }
 
-// List devolve os nomes dos perfis existentes, em ordem alfabética.
-// Raiz inexistente não é erro: devolve lista vazia.
+// List returns the names of the existing profiles, in alphabetical order.
+// A missing root is not an error: it returns an empty list.
 func (s *Store) List() ([]string, error) {
 	entries, err := os.ReadDir(s.Root)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("não foi possível ler %s: %w", s.Root, err)
+		return nil, fmt.Errorf("could not read %s: %w", s.Root, err)
 	}
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
@@ -160,7 +162,7 @@ func (s *Store) List() ([]string, error) {
 			continue
 		}
 		if !e.IsDir() {
-			// Segue symlinks para diretórios.
+			// Follow symlinks to directories.
 			info, err := os.Stat(filepath.Join(s.Root, name))
 			if err != nil || !info.IsDir() {
 				continue
@@ -172,7 +174,7 @@ func (s *Store) List() ([]string, error) {
 	return names, nil
 }
 
-// Exists informa se o perfil existe como diretório.
+// Exists reports whether the profile exists as a directory.
 func (s *Store) Exists(name string) bool {
 	if ValidateName(name) != nil {
 		return false
@@ -181,8 +183,8 @@ func (s *Store) Exists(name string) bool {
 	return err == nil && info.IsDir()
 }
 
-// Resolve devolve o caminho absoluto do perfil, ou um *NotFoundError
-// contendo os perfis disponíveis como sugestão.
+// Resolve returns the absolute path of the profile, or a *NotFoundError
+// carrying the available profiles as a suggestion.
 func (s *Store) Resolve(name string) (string, error) {
 	if err := ValidateName(name); err != nil {
 		return "", err
@@ -202,17 +204,17 @@ const configTemplate = `{
 
 const agentTemplate = `---
 name: %s
-description: Agente principal do perfil %s
+description: Main agent of the %s profile
 mode: primary
 ---
 
 # %s
 
-Descreva aqui o comportamento do agente deste perfil: contexto do projeto,
-convenções, ferramentas preferidas e o que ele deve ou não fazer.
+Describe here how this profile's agent should behave: project context,
+conventions, preferred tools, and what it should and should not do.
 `
 
-// Create cria a estrutura de um novo perfil e devolve seu caminho.
+// Create creates the structure of a new profile and returns its path.
 func (s *Store) Create(name string) (string, error) {
 	if err := ValidateName(name); err != nil {
 		return "", err
@@ -245,9 +247,9 @@ func (s *Store) Create(name string) (string, error) {
 	return dir, nil
 }
 
-// Clone copia o perfil src inteiro para dst, renomeando o agente principal
-// (agent/<src>.md -> agent/<dst>.md), atualizando o campo "name:" do seu
-// frontmatter e o "default_agent" do opencode.json.
+// Clone copies the whole src profile into dst, renaming the main agent
+// (agent/<src>.md -> agent/<dst>.md), updating the "name:" field of its
+// frontmatter and the "default_agent" of opencode.json.
 func (s *Store) Clone(src, dst string) (string, error) {
 	if err := ValidateName(dst); err != nil {
 		return "", err
@@ -278,8 +280,8 @@ func (s *Store) Clone(src, dst string) (string, error) {
 	return dstDir, nil
 }
 
-// renameAgent renomeia agent/<src>.md para agent/<dst>.md e ajusta o
-// frontmatter. Perfis sem esse arquivo são ignorados silenciosamente.
+// renameAgent renames agent/<src>.md to agent/<dst>.md and adjusts the
+// frontmatter. Profiles without that file are silently ignored.
 func renameAgent(profileDir, src, dst string) error {
 	oldPath := filepath.Join(profileDir, AgentDir, src+".md")
 	newPath := filepath.Join(profileDir, AgentDir, dst+".md")
@@ -292,7 +294,7 @@ func renameAgent(profileDir, src, dst string) error {
 	}
 	if oldPath != newPath {
 		if err := os.Rename(oldPath, newPath); err != nil {
-			return fmt.Errorf("não foi possível renomear o agente: %w", err)
+			return fmt.Errorf("could not rename the agent: %w", err)
 		}
 	}
 
@@ -311,9 +313,10 @@ func renameAgent(profileDir, src, dst string) error {
 	return os.WriteFile(newPath, updated, info.Mode().Perm())
 }
 
-// LoadConfig lê o opencode.json de um perfil. Um perfil sem esse arquivo
-// devolve (nil, nil) — é um estado válido, o OpenCode tem seus padrões. JSON
-// inválido vira erro explícito, porque aí o perfil não abre.
+// LoadConfig reads a profile's opencode.json. A profile without that file
+// returns (nil, nil) — that is a valid state, OpenCode has its defaults.
+// Invalid JSON becomes an explicit error, because then the profile will not
+// open.
 func LoadConfig(profileDir string) (map[string]any, error) {
 	configPath := filepath.Join(profileDir, ConfigFile)
 	data, err := os.ReadFile(configPath)
@@ -325,7 +328,7 @@ func LoadConfig(profileDir string) (map[string]any, error) {
 	}
 	var cfg map[string]any
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return nil, fmt.Errorf("%s não é um JSON válido: %w", configPath, err)
+		return nil, fmt.Errorf("%s is not valid JSON: %w", configPath, err)
 	}
 	if cfg == nil {
 		cfg = map[string]any{}
@@ -333,8 +336,8 @@ func LoadConfig(profileDir string) (map[string]any, error) {
 	return cfg, nil
 }
 
-// setDefaultAgent atualiza "default_agent" no opencode.json do perfil. Arquivo
-// inexistente é ignorado; JSON inválido vira erro explícito.
+// setDefaultAgent updates "default_agent" in the profile's opencode.json. A
+// missing file is ignored; invalid JSON becomes an explicit error.
 func setDefaultAgent(profileDir, agent string) error {
 	cfg, err := LoadConfig(profileDir)
 	if err != nil || cfg == nil {
@@ -356,24 +359,26 @@ func setDefaultAgent(profileDir, agent string) error {
 	return os.WriteFile(configPath, out, info.Mode().Perm())
 }
 
-// Delete remove o perfil inteiro do disco e limpa o registro de perfil atual
-// caso ele apontasse para o perfil removido.
+// Delete removes the whole profile from disk and clears the current-profile
+// record in case it pointed at the removed profile.
 func (s *Store) Delete(name string) (string, error) {
 	dir, err := s.Resolve(name)
 	if err != nil {
 		return "", err
 	}
 	if err := os.RemoveAll(dir); err != nil {
-		return "", fmt.Errorf("não foi possível remover %s: %w", dir, err)
+		return "", fmt.Errorf("could not remove %s: %w", dir, err)
 	}
-	// O HOME sombra só contém symlinks; removê-lo não toca no home real.
+	// The shadow HOME holds only symlinks; removing it does not touch the real
+	// home.
 	if err := os.RemoveAll(s.HomePath(name)); err != nil {
-		return "", fmt.Errorf("não foi possível remover o HOME sombra: %w", err)
+		return "", fmt.Errorf("could not remove the shadow HOME: %w", err)
 	}
-	// Já os dados isolados são dados de verdade — credenciais, sessões e banco
-	// que só existem aqui. Quem chama tem que ter avisado antes.
+	// The isolated data, on the other hand, is real data — credentials,
+	// sessions and a database that exist only here. The caller must have warned
+	// first.
 	if err := os.RemoveAll(s.DataPath(name)); err != nil {
-		return "", fmt.Errorf("não foi possível remover os dados do perfil: %w", err)
+		return "", fmt.Errorf("could not remove the profile data: %w", err)
 	}
 	if current, _ := s.Current(); current == name {
 		os.Remove(filepath.Join(s.Root, currentFile))
@@ -381,10 +386,10 @@ func (s *Store) Delete(name string) (string, error) {
 	return dir, nil
 }
 
-// Orphans devolve os diretórios internos — HOME sombra e dados — que sobraram
-// de perfis que não existem mais. Eles aparecem quando alguém apaga um perfil
-// fora do ocp, com um "rm -rf" no diretório. Os de dados são os que importam:
-// guardam credenciais e não são regeneráveis.
+// Orphans returns the internal directories — shadow HOME and data — left over
+// from profiles that no longer exist. They show up when somebody deletes a
+// profile outside ocp, with an "rm -rf" on the directory. The data ones are
+// what matter: they hold credentials and cannot be regenerated.
 func (s *Store) Orphans() ([]string, error) {
 	var out []string
 	for _, sub := range []string{homesDir, dataDir} {
@@ -394,7 +399,7 @@ func (s *Store) Orphans() ([]string, error) {
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
-			return nil, fmt.Errorf("não foi possível ler %s: %w", dir, err)
+			return nil, fmt.Errorf("could not read %s: %w", dir, err)
 		}
 		for _, e := range entries {
 			if e.IsDir() && !s.Exists(e.Name()) {
@@ -406,15 +411,15 @@ func (s *Store) Orphans() ([]string, error) {
 	return out, nil
 }
 
-// importSkip são artefatos que o OpenCode regenera sozinho e que não fazem
-// sentido copiar para um perfil (node_modules chega a alguns MB).
+// importSkip are artefacts OpenCode regenerates by itself and that make no
+// sense to copy into a profile (node_modules gets to a few MB).
 var importSkip = map[string]bool{
 	"node_modules": true,
 	".git":         true,
 }
 
-// DefaultConfigDir devolve o diretório de configuração global do OpenCode,
-// respeitando XDG_CONFIG_HOME.
+// DefaultConfigDir returns OpenCode's global configuration directory, honouring
+// XDG_CONFIG_HOME.
 func DefaultConfigDir() (string, error) {
 	base, err := xdg.Base(xdg.ConfigHome, ".config")
 	if err != nil {
@@ -423,9 +428,9 @@ func DefaultConfigDir() (string, error) {
 	return filepath.Join(base, "opencode"), nil
 }
 
-// Import copia srcDir (por padrão a configuração global do OpenCode) para um
-// novo perfil, pulando artefatos regeneráveis como node_modules. Devolve o
-// caminho do perfil criado e o que foi ignorado.
+// Import copies srcDir (by default OpenCode's global configuration) into a new
+// profile, skipping regenerable artefacts such as node_modules. It returns the
+// path of the created profile and what was skipped.
 func (s *Store) Import(name, srcDir string) (string, []string, error) {
 	if err := ValidateName(name); err != nil {
 		return "", nil, err
@@ -433,12 +438,12 @@ func (s *Store) Import(name, srcDir string) (string, []string, error) {
 	info, err := os.Stat(srcDir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return "", nil, fmt.Errorf("configuração de origem não encontrada em %s", srcDir)
+			return "", nil, fmt.Errorf("source configuration not found in %s", srcDir)
 		}
 		return "", nil, err
 	}
 	if !info.IsDir() {
-		return "", nil, fmt.Errorf("%s não é um diretório", srcDir)
+		return "", nil, fmt.Errorf("%s is not a directory", srcDir)
 	}
 
 	dstDir := s.Path(name)
@@ -448,7 +453,7 @@ func (s *Store) Import(name, srcDir string) (string, []string, error) {
 		return "", nil, err
 	}
 	if sameOrInside(srcDir, dstDir) {
-		return "", nil, fmt.Errorf("origem %s e destino %s se sobrepõem", srcDir, dstDir)
+		return "", nil, fmt.Errorf("source %s and destination %s overlap", srcDir, dstDir)
 	}
 
 	var skipped []string
@@ -480,8 +485,8 @@ func (s *Store) Import(name, srcDir string) (string, []string, error) {
 		}
 	}
 
-	// Um perfil importado precisa dos diretórios padrão para que "ocp skills",
-	// "ocp plugins" etc. tenham onde escrever depois.
+	// An imported profile needs the standard directories so that "ocp skills",
+	// "ocp plugins" and friends have somewhere to write later.
 	if err := ensureKindDirs(dstDir); err != nil {
 		os.RemoveAll(dstDir)
 		return "", nil, err
@@ -489,12 +494,13 @@ func (s *Store) Import(name, srcDir string) (string, []string, error) {
 	return dstDir, skipped, nil
 }
 
-// ensureKindDirs cria o diretório padrão de cada tipo, mas só quando nenhuma
-// das variantes que o OpenCode lê já existe.
+// ensureKindDirs creates the default directory of each kind, but only when none
+// of the variants OpenCode reads already exists.
 //
-// O detalhe importa no import: a configuração global costuma usar a forma
-// plural (agents/, commands/, plugins/), e criar a singular ao lado deixaria
-// dois diretórios por tipo — um deles sempre vazio — no perfil recém-criado.
+// The detail matters on import: the global configuration tends to use the
+// plural form (agents/, commands/, plugins/), and creating the singular one
+// next to it would leave two directories per kind — one of them always empty —
+// in the freshly created profile.
 func ensureKindDirs(dir string) error {
 	for _, k := range AllKinds {
 		if hasKindDir(dir, k) {
@@ -502,13 +508,14 @@ func ensureKindDirs(dir string) error {
 		}
 		sub := filepath.Join(dir, k.PrimaryDir())
 		if err := os.MkdirAll(sub, dirPerm); err != nil {
-			return fmt.Errorf("não foi possível criar %s: %w", sub, err)
+			return fmt.Errorf("could not create %s: %w", sub, err)
 		}
 	}
 	return nil
 }
 
-// hasKindDir informa se alguma das variantes lidas pelo OpenCode já existe.
+// hasKindDir reports whether any of the variants read by OpenCode already
+// exists.
 func hasKindDir(dir string, k Kind) bool {
 	for _, name := range k.Dirs() {
 		if info, err := os.Stat(filepath.Join(dir, name)); err == nil && info.IsDir() {
@@ -518,7 +525,8 @@ func hasKindDir(dir string, k Kind) bool {
 	return false
 }
 
-// sameOrInside informa se a e b são o mesmo caminho ou se um contém o outro.
+// sameOrInside reports whether a and b are the same path or one contains the
+// other.
 func sameOrInside(a, b string) bool {
 	a = filepath.Clean(a)
 	b = filepath.Clean(b)
@@ -529,7 +537,7 @@ func sameOrInside(a, b string) bool {
 		strings.HasPrefix(a, b+string(filepath.Separator))
 }
 
-// Current devolve o último perfil usado, ou "" se não houver registro.
+// Current returns the profile used last, or "" when there is no record.
 func (s *Store) Current() (string, error) {
 	data, err := os.ReadFile(filepath.Join(s.Root, currentFile))
 	if err != nil {
@@ -541,7 +549,7 @@ func (s *Store) Current() (string, error) {
 	return strings.TrimSpace(string(data)), nil
 }
 
-// SetCurrent registra o perfil usado por último.
+// SetCurrent records the profile used last.
 func (s *Store) SetCurrent(name string) error {
 	if err := os.MkdirAll(s.Root, dirPerm); err != nil {
 		return err
@@ -549,8 +557,8 @@ func (s *Store) SetCurrent(name string) error {
 	return os.WriteFile(filepath.Join(s.Root, currentFile), []byte(name+"\n"), filePerm)
 }
 
-// copyDir copia recursivamente src para dst, preservando permissões e
-// recriando symlinks como symlinks.
+// copyDir recursively copies src into dst, preserving permissions and
+// recreating symlinks as symlinks.
 func copyDir(src, dst string) error {
 	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -582,15 +590,15 @@ func copyDir(src, dst string) error {
 			}
 			return copyFile(path, target, info.Mode().Perm())
 		default:
-			// Sockets, pipes e afins não fazem sentido em um perfil.
+			// Sockets, pipes and the like make no sense in a profile.
 			return nil
 		}
 	})
 }
 
-// copyFile copia src para dst criando o destino com mode. A permissão é
-// explícita porque nem todo chamador vem de um WalkDir: SeedCredentials precisa
-// preservar o 0600 do auth.json.
+// copyFile copies src into dst, creating the destination with mode. The
+// permission is explicit because not every caller comes from a WalkDir:
+// SeedCredentials needs to preserve auth.json's 0600.
 func copyFile(src, dst string, mode fs.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(dst), dirPerm); err != nil {
 		return err

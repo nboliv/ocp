@@ -11,16 +11,16 @@ func TestListAgentsWithAndWithoutFrontmatter(t *testing.T) {
 	dir := mustCreate(t, s, "backend")
 	agentDir := filepath.Join(dir, AgentDir)
 
-	writeFile(t, filepath.Join(agentDir, "revisor.md"),
-		"---\nname: revisor\ndescription: Revisa PRs\n---\n\ncorpo\n")
-	// Sem frontmatter: cai para o nome do arquivo, sem description.
-	writeFile(t, filepath.Join(agentDir, "cru.md"), "# só markdown\n")
-	// Com frontmatter, mas sem description.
-	writeFile(t, filepath.Join(agentDir, "mudo.md"), "---\nmode: subagent\n---\n")
-	// Ignorados: extensão errada, oculto e diretório.
-	writeFile(t, filepath.Join(agentDir, "notas.txt"), "nada")
-	writeFile(t, filepath.Join(agentDir, ".oculto.md"), "---\nname: oculto\n---\n")
-	writeFile(t, filepath.Join(agentDir, "sub", "aninhado.md"), "---\nname: aninhado\n---\n")
+	writeFile(t, filepath.Join(agentDir, "reviewer.md"),
+		"---\nname: reviewer\ndescription: Reviews PRs\n---\n\nbody\n")
+	// No frontmatter: falls back to the file name, with no description.
+	writeFile(t, filepath.Join(agentDir, "raw.md"), "# just markdown\n")
+	// With frontmatter, but no description.
+	writeFile(t, filepath.Join(agentDir, "mute.md"), "---\nmode: subagent\n---\n")
+	// Ignored: wrong extension, hidden, and a directory.
+	writeFile(t, filepath.Join(agentDir, "notes.txt"), "nothing")
+	writeFile(t, filepath.Join(agentDir, ".hidden.md"), "---\nname: hidden\n---\n")
+	writeFile(t, filepath.Join(agentDir, "sub", "nested.md"), "---\nname: nested\n---\n")
 
 	agents, err := List(dir, KindAgent)
 	if err != nil {
@@ -28,60 +28,60 @@ func TestListAgentsWithAndWithoutFrontmatter(t *testing.T) {
 	}
 
 	want := []Entry{
-		{Name: "backend", Description: "Agente principal do perfil backend"},
-		{Name: "cru", Description: ""},
-		{Name: "mudo", Description: ""},
-		{Name: "revisor", Description: "Revisa PRs"},
+		{Name: "backend", Description: "Main agent of the backend profile"},
+		{Name: "mute", Description: ""},
+		{Name: "raw", Description: ""},
+		{Name: "reviewer", Description: "Reviews PRs"},
 	}
 	if len(agents) != len(want) {
-		t.Fatalf("agentes = %+v, quer %d itens", agents, len(want))
+		t.Fatalf("agents = %+v, want %d items", agents, len(want))
 	}
 	for i, w := range want {
 		if agents[i].Name != w.Name || agents[i].Description != w.Description {
-			t.Errorf("agente[%d] = {%q, %q}, quer {%q, %q}",
+			t.Errorf("agent[%d] = {%q, %q}, want {%q, %q}",
 				i, agents[i].Name, agents[i].Description, w.Name, w.Description)
 		}
 		if agents[i].Path == "" {
-			t.Errorf("agente[%d] sem caminho de arquivo", i)
+			t.Errorf("agent[%d] has no file path", i)
 		}
 		if agents[i].IsDir {
-			t.Errorf("agente[%d] marcado como diretório", i)
+			t.Errorf("agent[%d] marked as a directory", i)
 		}
 	}
 }
 
 func TestListAgentsUsesFrontmatterNameOverFilename(t *testing.T) {
 	s := newTestStore(t)
-	dir := s.Path("perfil")
-	writeFile(t, filepath.Join(dir, AgentDir, "arquivo.md"),
-		"---\nname: nome-do-frontmatter\ndescription: x\n---\n")
+	dir := s.Path("profile")
+	writeFile(t, filepath.Join(dir, AgentDir, "file.md"),
+		"---\nname: frontmatter-name\ndescription: x\n---\n")
 
 	agents, err := List(dir, KindAgent)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(agents) != 1 || agents[0].Name != "nome-do-frontmatter" {
-		t.Fatalf("agentes = %+v", agents)
+	if len(agents) != 1 || agents[0].Name != "frontmatter-name" {
+		t.Fatalf("agents = %+v", agents)
 	}
 }
 
 func TestListAgentsEmptyAndMissingDir(t *testing.T) {
 	s := newTestStore(t)
 
-	// Perfil sem diretório agent/.
-	dir := s.Path("vazio")
+	// A profile with no agent/ directory.
+	dir := s.Path("empty")
 	writeFile(t, filepath.Join(dir, ConfigFile), "{}")
 	agents, err := List(dir, KindAgent)
 	if err != nil {
-		t.Fatalf("perfil sem agent/ não deveria dar erro: %v", err)
+		t.Fatalf("a profile without agent/ should not error: %v", err)
 	}
 	if len(agents) != 0 {
-		t.Errorf("agentes = %+v, quer vazio", agents)
+		t.Errorf("agents = %+v, want empty", agents)
 	}
 
-	// Diretório agent/ existente e vazio.
-	dir = mustCreate(t, s, "novo")
-	if err := os.Remove(filepath.Join(dir, AgentDir, "novo.md")); err != nil {
+	// An existing but empty agent/ directory.
+	dir = mustCreate(t, s, "new")
+	if err := os.Remove(filepath.Join(dir, AgentDir, "new.md")); err != nil {
 		t.Fatal(err)
 	}
 	agents, err = List(dir, KindAgent)
@@ -89,7 +89,7 @@ func TestListAgentsEmptyAndMissingDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(agents) != 0 {
-		t.Errorf("agentes = %+v, quer vazio", agents)
+		t.Errorf("agents = %+v, want empty", agents)
 	}
 }
 
@@ -99,14 +99,14 @@ func TestListSkills(t *testing.T) {
 	skillsDir := filepath.Join(dir, SkillsDir)
 
 	writeFile(t, filepath.Join(skillsDir, "deploy", SkillFile),
-		"---\nname: deploy\ndescription: Publica a aplicação\n---\n\npassos\n")
-	// Sem description no frontmatter.
-	writeFile(t, filepath.Join(skillsDir, "migrar", SkillFile), "---\nname: migrar\n---\n")
-	// Sem frontmatter nenhum.
-	writeFile(t, filepath.Join(skillsDir, "cru", SkillFile), "# instruções\n")
-	// Diretório sem SKILL.md.
-	writeFile(t, filepath.Join(skillsDir, "incompleta", "notas.md"), "x")
-	// Arquivo solto e diretório oculto são ignorados.
+		"---\nname: deploy\ndescription: Publishes the application\n---\n\nsteps\n")
+	// No description in the frontmatter.
+	writeFile(t, filepath.Join(skillsDir, "migrate", SkillFile), "---\nname: migrate\n---\n")
+	// No frontmatter at all.
+	writeFile(t, filepath.Join(skillsDir, "raw", SkillFile), "# instructions\n")
+	// A directory with no SKILL.md.
+	writeFile(t, filepath.Join(skillsDir, "incomplete", "notes.md"), "x")
+	// A loose file and a hidden directory are ignored.
 	writeFile(t, filepath.Join(skillsDir, "README.md"), "x")
 	writeFile(t, filepath.Join(skillsDir, ".cache", SkillFile), "---\nname: cache\n---\n")
 
@@ -116,22 +116,23 @@ func TestListSkills(t *testing.T) {
 	}
 
 	want := []Entry{
-		{Name: "cru", Description: "", HasManifest: true},
-		{Name: "deploy", Description: "Publica a aplicação", HasManifest: true},
-		{Name: "incompleta", Description: "", HasManifest: false},
-		{Name: "migrar", Description: "", HasManifest: true},
+		{Name: "deploy", Description: "Publishes the application", HasManifest: true},
+		{Name: "incomplete", Description: "", HasManifest: false},
+		{Name: "migrate", Description: "", HasManifest: true},
+		{Name: "raw", Description: "", HasManifest: true},
 	}
 	if len(skills) != len(want) {
-		t.Fatalf("skills = %+v, quer %d itens", skills, len(want))
+		t.Fatalf("skills = %+v, want %d items", skills, len(want))
 	}
 	for i, w := range want {
 		got := skills[i]
 		if got.Name != w.Name || got.Description != w.Description || got.HasManifest != w.HasManifest {
-			t.Errorf("skill[%d] = %+v, quer %+v", i, got, w)
+			t.Errorf("skill[%d] = %+v, want %+v", i, got, w)
 		}
-		// Skill é o único tipo cujo item é um diretório: é ele que o rm apaga.
+		// Skill is the only kind whose item is a directory: that is what rm
+		// deletes.
 		if !got.IsDir {
-			t.Errorf("skill[%d] não marcada como diretório", i)
+			t.Errorf("skill[%d] not marked as a directory", i)
 		}
 	}
 }
@@ -139,23 +140,23 @@ func TestListSkills(t *testing.T) {
 func TestListSkillsEmptyAndMissingDir(t *testing.T) {
 	s := newTestStore(t)
 
-	dir := s.Path("sem-skills")
+	dir := s.Path("no-skills")
 	writeFile(t, filepath.Join(dir, ConfigFile), "{}")
 	skills, err := List(dir, KindSkill)
 	if err != nil {
-		t.Fatalf("perfil sem skills/ não deveria dar erro: %v", err)
+		t.Fatalf("a profile without skills/ should not error: %v", err)
 	}
 	if len(skills) != 0 {
-		t.Errorf("skills = %+v, quer vazio", skills)
+		t.Errorf("skills = %+v, want empty", skills)
 	}
 
-	dir = mustCreate(t, s, "novo")
+	dir = mustCreate(t, s, "new")
 	skills, err = List(dir, KindSkill)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(skills) != 0 {
-		t.Errorf("skills = %+v, quer vazio", skills)
+		t.Errorf("skills = %+v, want empty", skills)
 	}
 }
 
@@ -166,26 +167,26 @@ func TestListPlugins(t *testing.T) {
 
 	writeFile(t, filepath.Join(pluginDir, "notify.js"), "export default {}\n")
 	writeFile(t, filepath.Join(pluginDir, "hooks.ts"), "export default {}\n")
-	writeFile(t, filepath.Join(pluginDir, "MAIUSCULO.TS"), "export default {}\n")
-	// Ignorados.
+	writeFile(t, filepath.Join(pluginDir, "UPPERCASE.TS"), "export default {}\n")
+	// Ignored.
 	writeFile(t, filepath.Join(pluginDir, "README.md"), "x")
-	writeFile(t, filepath.Join(pluginDir, ".oculto.js"), "x")
-	writeFile(t, filepath.Join(pluginDir, "sub", "aninhado.js"), "x")
+	writeFile(t, filepath.Join(pluginDir, ".hidden.js"), "x")
+	writeFile(t, filepath.Join(pluginDir, "sub", "nested.js"), "x")
 
 	plugins, err := List(dir, KindPlugin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"MAIUSCULO", "hooks", "notify"}
+	want := []string{"UPPERCASE", "hooks", "notify"}
 	if len(plugins) != len(want) {
-		t.Fatalf("plugins = %+v, quer %v", plugins, want)
+		t.Fatalf("plugins = %+v, want %v", plugins, want)
 	}
 	for i, w := range want {
 		if plugins[i].Name != w {
-			t.Errorf("plugin[%d] = %q, quer %q", i, plugins[i].Name, w)
+			t.Errorf("plugin[%d] = %q, want %q", i, plugins[i].Name, w)
 		}
 		if plugins[i].Path == "" {
-			t.Errorf("plugin[%d] sem caminho", i)
+			t.Errorf("plugin[%d] has no path", i)
 		}
 	}
 }
@@ -193,22 +194,22 @@ func TestListPlugins(t *testing.T) {
 func TestListPluginsEmptyAndMissingDir(t *testing.T) {
 	s := newTestStore(t)
 
-	dir := s.Path("sem-plugins")
+	dir := s.Path("no-plugins")
 	writeFile(t, filepath.Join(dir, ConfigFile), "{}")
 	plugins, err := List(dir, KindPlugin)
 	if err != nil {
-		t.Fatalf("perfil sem plugin/ não deveria dar erro: %v", err)
+		t.Fatalf("a profile without plugin/ should not error: %v", err)
 	}
 	if len(plugins) != 0 {
-		t.Errorf("plugins = %+v, quer vazio", plugins)
+		t.Errorf("plugins = %+v, want empty", plugins)
 	}
 
-	dir = mustCreate(t, s, "novo")
+	dir = mustCreate(t, s, "new")
 	plugins, err = List(dir, KindPlugin)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(plugins) != 0 {
-		t.Errorf("plugins = %+v, quer vazio", plugins)
+		t.Errorf("plugins = %+v, want empty", plugins)
 	}
 }

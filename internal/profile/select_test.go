@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// projectDir devolve um diretório de projeto com um .ocp apontando para name.
+// projectDir returns a project directory with an .ocp pointing at name.
 func projectDir(t *testing.T, name string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -15,54 +15,54 @@ func projectDir(t *testing.T, name string) string {
 	return dir
 }
 
-func TestSelectVinculoVenceOResto(t *testing.T) {
+func TestSelectBindingBeatsTheRest(t *testing.T) {
 	s := newTestStore(t)
-	mustCreate(t, s, "do-projeto")
-	mustCreate(t, s, "do-ambiente")
-	mustCreate(t, s, "o-ultimo")
-	if err := s.SetCurrent("o-ultimo"); err != nil {
+	mustCreate(t, s, "from-project")
+	mustCreate(t, s, "from-env")
+	mustCreate(t, s, "the-last-one")
+	if err := s.SetCurrent("the-last-one"); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(EnvSelect, "do-ambiente")
+	t.Setenv(EnvSelect, "from-env")
 
-	dir := projectDir(t, "do-projeto")
+	dir := projectDir(t, "from-project")
 	sel, err := s.Select(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sel.Name != "do-projeto" || sel.Source != SourceBinding {
+	if sel.Name != "from-project" || sel.Source != SourceBinding {
 		t.Fatalf("Select = %+v", sel)
 	}
 	if want := filepath.Join(dir, BindFile); sel.Origin() != want {
-		t.Errorf("Origin = %q, quer %q", sel.Origin(), want)
+		t.Errorf("Origin = %q, want %q", sel.Origin(), want)
 	}
 }
 
-func TestSelectAmbienteVenceOUltimoUsado(t *testing.T) {
+func TestSelectEnvBeatsTheLastUsed(t *testing.T) {
 	s := newTestStore(t)
-	mustCreate(t, s, "do-ambiente")
-	mustCreate(t, s, "o-ultimo")
-	if err := s.SetCurrent("o-ultimo"); err != nil {
+	mustCreate(t, s, "from-env")
+	mustCreate(t, s, "the-last-one")
+	if err := s.SetCurrent("the-last-one"); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(EnvSelect, "do-ambiente")
+	t.Setenv(EnvSelect, "from-env")
 
 	sel, err := s.Select(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sel.Name != "do-ambiente" || sel.Source != SourceEnv {
+	if sel.Name != "from-env" || sel.Source != SourceEnv {
 		t.Fatalf("Select = %+v", sel)
 	}
 	if sel.Origin() != EnvSelect {
-		t.Errorf("Origin = %q, quer %q", sel.Origin(), EnvSelect)
+		t.Errorf("Origin = %q, want %q", sel.Origin(), EnvSelect)
 	}
 }
 
-func TestSelectCaiNoUltimoUsado(t *testing.T) {
+func TestSelectFallsBackToTheLastUsed(t *testing.T) {
 	s := newTestStore(t)
-	mustCreate(t, s, "o-ultimo")
-	if err := s.SetCurrent("o-ultimo"); err != nil {
+	mustCreate(t, s, "the-last-one")
+	if err := s.SetCurrent("the-last-one"); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(EnvSelect, "")
@@ -71,17 +71,17 @@ func TestSelectCaiNoUltimoUsado(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// O último usado é uma resposta mais fraca: quem abre decide se ela basta
-	// ou se vale perguntar. Por isso a origem é vazia.
-	if sel.Name != "o-ultimo" || sel.Source != SourceCurrent {
+	// The last used is a weaker answer: whoever opens decides whether it is
+	// enough or whether it is worth asking. Hence the empty origin.
+	if sel.Name != "the-last-one" || sel.Source != SourceCurrent {
 		t.Fatalf("Select = %+v", sel)
 	}
 	if sel.Origin() != "" {
-		t.Errorf("Origin = %q, quer vazio", sel.Origin())
+		t.Errorf("Origin = %q, want empty", sel.Origin())
 	}
 }
 
-func TestSelectSemNada(t *testing.T) {
+func TestSelectWithNothing(t *testing.T) {
 	s := newTestStore(t)
 	t.Setenv(EnvSelect, "")
 
@@ -90,52 +90,53 @@ func TestSelectSemNada(t *testing.T) {
 		t.Fatal(err)
 	}
 	if sel.Name != "" || sel.Source != SourceNone {
-		t.Fatalf("Select = %+v, quer vazio", sel)
+		t.Fatalf("Select = %+v, want empty", sel)
 	}
 }
 
-func TestSelectSemCwdIgnoraOVinculo(t *testing.T) {
+func TestSelectWithoutCwdIgnoresTheBinding(t *testing.T) {
 	s := newTestStore(t)
-	mustCreate(t, s, "do-projeto")
-	mustCreate(t, s, "do-ambiente")
-	t.Setenv(EnvSelect, "do-ambiente")
+	mustCreate(t, s, "from-project")
+	mustCreate(t, s, "from-env")
+	t.Setenv(EnvSelect, "from-env")
 
-	// Sem diretório de trabalho legível não há por onde subir procurando o .ocp.
-	projectDir(t, "do-projeto")
+	// With no readable working directory there is nowhere to walk up looking
+	// for the .ocp.
+	projectDir(t, "from-project")
 	sel, err := s.Select("")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if sel.Source != SourceEnv {
-		t.Fatalf("Select = %+v, quer o do ambiente", sel)
+		t.Fatalf("Select = %+v, want the environment's", sel)
 	}
 }
 
-func TestSelectPropagaVinculoIlegivel(t *testing.T) {
+func TestSelectPropagatesUnreadableBinding(t *testing.T) {
 	s := newTestStore(t)
 	t.Setenv(EnvSelect, "")
 
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, BindFile), "# só comentário\n")
+	writeFile(t, filepath.Join(dir, BindFile), "# only a comment\n")
 
-	// Um .ocp que não declara perfil é erro, e não uma dica a ignorar: seguir
-	// para o próximo critério esconderia o arquivo quebrado.
+	// An .ocp that declares no profile is an error, not a hint to ignore:
+	// moving on to the next criterion would hide the broken file.
 	if _, err := s.Select(dir); err == nil {
-		t.Fatal("esperava erro do vínculo ilegível")
+		t.Fatal("expected an error from the unreadable binding")
 	}
 }
 
-func TestSelectNaoValidaExistencia(t *testing.T) {
+func TestSelectDoesNotValidateExistence(t *testing.T) {
 	s := newTestStore(t)
-	t.Setenv(EnvSelect, "nao-existe")
+	t.Setenv(EnvSelect, "does-not-exist")
 
-	// Quem chama decide o que fazer com um apontamento quebrado: o launch erra,
-	// o doctor diagnostica.
+	// The caller decides what to do with a broken pointer: the launch errors
+	// out, the doctor diagnoses.
 	sel, err := s.Select(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sel.Name != "nao-existe" || sel.Source != SourceEnv {
+	if sel.Name != "does-not-exist" || sel.Source != SourceEnv {
 		t.Fatalf("Select = %+v", sel)
 	}
 }

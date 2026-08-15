@@ -9,8 +9,8 @@ import (
 	"github.com/nboliv/ocp/internal/profile"
 )
 
-// strictKeys são as variáveis que o modo estrito precisa exportar. Elas são o
-// contrato medido com o opencode 1.18.10 — ver profile.StrictEnv.
+// strictKeys are the variables strict mode has to export. They are the contract
+// measured against opencode 1.18.10 — see profile.StrictEnv.
 var strictKeys = []string{
 	"OPENCODE_DISABLE_EXTERNAL_SKILLS",
 	"OPENCODE_DISABLE_PROJECT_CONFIG",
@@ -21,40 +21,40 @@ func (h *harness) assertStrict(t *testing.T, want bool) {
 	for _, key := range strictKeys {
 		got := h.launcher.envValue(key)
 		if want && got != "1" {
-			t.Errorf("%s = %q, quer \"1\"", key, got)
+			t.Errorf("%s = %q, want \"1\"", key, got)
 		}
 		if !want && got != "" {
-			t.Errorf("%s = %q, quer vazio", key, got)
+			t.Errorf("%s = %q, want empty", key, got)
 		}
 	}
 }
 
-func TestLaunchSemModoEstritoNaoDefineNada(t *testing.T) {
+func TestLaunchWithoutStrictModeSetsNothing(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 	h.mustRun("backend")
 	h.assertStrict(t, false)
 }
 
-func TestFlagStrictLigaNoLaunch(t *testing.T) {
+func TestStrictFlagTurnsItOnAtLaunch(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 	h.mustRun("--strict", "backend")
 	h.assertStrict(t, true)
 }
 
-func TestMarcadorStrictLigaNoLaunch(t *testing.T) {
+func TestStrictMarkerTurnsItOnAtLaunch(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend", "--strict")
 
 	if !h.store.Strict("backend") {
-		t.Fatal("ocp new --strict não marcou o perfil")
+		t.Fatal("ocp new --strict did not mark the profile")
 	}
 	h.mustRun("backend")
 	h.assertStrict(t, true)
 }
 
-func TestEnvStrictLigaNoLaunch(t *testing.T) {
+func TestStrictEnvTurnsItOnAtLaunch(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 	t.Setenv("OCP_STRICT", "1")
@@ -63,50 +63,50 @@ func TestEnvStrictLigaNoLaunch(t *testing.T) {
 	h.assertStrict(t, true)
 }
 
-func TestModoEstritoValeNoModoCompartilhado(t *testing.T) {
+func TestStrictModeAppliesInSharedMode(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend", "--strict")
 
-	// As duas coisas são ortogonais: --shared decide de onde vem a config,
-	// --strict decide o que o opencode ignora ao subir do cwd.
+	// The two are orthogonal: --shared decides where the config comes from,
+	// --strict decides what opencode ignores walking up from the cwd.
 	h.mustRun("--shared", "backend")
 	h.assertStrict(t, true)
 	if got := h.launcher.envValue(profile.EnvConfigDir); got == "" {
-		t.Error("o modo compartilhado deveria continuar definindo OPENCODE_CONFIG_DIR")
+		t.Error("shared mode should still set OPENCODE_CONFIG_DIR")
 	}
 }
 
-func TestNewStrictAvisaSobreSkillsEmAgents(t *testing.T) {
+func TestNewStrictWarnsAboutSkillsInAgents(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
-	// Uma skill instalada com "npx skills" dentro do perfil.
-	writeSkillInAgents(t, h.store.Path("backend"), "revisao")
+	// A skill installed with "npx skills" inside the profile.
+	writeSkillInAgents(t, h.store.Path("backend"), "review")
 
 	out := h.mustRun("show", "backend")
-	if !strings.Contains(out, "desligado") {
-		t.Errorf("show sem estrito = %q", out)
+	if !strings.Contains(out, "off (opencode still reads") {
+		t.Errorf("show without strict = %q", out)
 	}
 
 	if err := h.store.SetStrict("backend", true); err != nil {
 		t.Fatal(err)
 	}
 	out = h.mustRun("show", "backend")
-	if !strings.Contains(out, "não carregam") {
-		t.Errorf("show com estrito = %q, quer avisar sobre .agents/skills", out)
+	if !strings.Contains(out, "will not load") {
+		t.Errorf("show with strict = %q, want a warning about .agents/skills", out)
 	}
 }
 
-// fakeHomeComVazamento aponta o $HOME para um diretório com .claude dentro e
-// entra nele: é o cenário em que o opencode trata o home como raiz do projeto.
-func fakeHomeComVazamento(t *testing.T) {
+// fakeLeakyHome points $HOME at a directory with a .claude inside and enters
+// it: it is the scenario where opencode treats the home as the project root.
+func fakeLeakyHome(t *testing.T) {
 	t.Helper()
 	home := t.TempDir()
 	write(t, filepath.Join(home, ".claude", "skills", "x", "SKILL.md"), "---\nname: x\n---\n")
 	t.Setenv("HOME", home)
 
 	chdir(t, home)
-	// No macOS o TempDir vem por /var, link para /private/var; o CheckCwd
-	// compara strings, então o $HOME precisa ser o caminho já resolvido.
+	// On macOS TempDir comes under /var, a link to /private/var; CheckCwd
+	// compares strings, so $HOME has to be the already resolved path.
 	real, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -114,46 +114,46 @@ func fakeHomeComVazamento(t *testing.T) {
 	t.Setenv("HOME", real)
 }
 
-func TestDoctorNaoAvisaDoCwdQuandoOPerfilEhEstrito(t *testing.T) {
+func TestDoctorDoesNotWarnAboutTheCwdWhenTheProfileIsStrict(t *testing.T) {
 	h := newHarness(t)
-	h.mustRun("new", "estrito", "--strict")
-	h.mustRun("estrito")
-	fakeHomeComVazamento(t)
+	h.mustRun("new", "strict", "--strict")
+	h.mustRun("strict")
+	fakeLeakyHome(t)
 
 	out, err := h.run("doctor")
 	if err != nil {
 		t.Fatalf("doctor: %v\n%s", err, out)
 	}
-	if strings.Contains(out, "furando o isolamento") {
-		t.Errorf("doctor = %q, quer silêncio: o modo estrito já fecha essa brecha", out)
+	if strings.Contains(out, "breaking the isolation") {
+		t.Errorf("doctor = %q, want silence: strict mode already closes that gap", out)
 	}
 }
 
-func TestDoctorAvisaDoCwdQuandoOPerfilNaoEhEstrito(t *testing.T) {
+func TestDoctorWarnsAboutTheCwdWhenTheProfileIsNotStrict(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "normal")
 	h.mustRun("normal")
-	fakeHomeComVazamento(t)
+	fakeLeakyHome(t)
 
 	out, err := h.run("doctor")
 	if err != nil {
 		t.Fatalf("doctor: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "furando o isolamento") {
-		t.Errorf("doctor = %q, quer o aviso de vazamento", out)
+	if !strings.Contains(out, "breaking the isolation") {
+		t.Errorf("doctor = %q, want the leak warning", out)
 	}
 }
 
-func TestDoctorAvisaSobreCustoDoModoEstrito(t *testing.T) {
+func TestDoctorWarnsAboutTheCostOfStrictMode(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend", "--strict")
-	writeSkillInAgents(t, h.store.Path("backend"), "revisao")
+	writeSkillInAgents(t, h.store.Path("backend"), "review")
 
 	out, err := h.run("doctor")
 	if err != nil {
 		t.Fatalf("doctor: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, ".agents/skills") || !strings.Contains(out, "revisao") {
-		t.Errorf("doctor = %q, quer avisar que a skill não carrega", out)
+	if !strings.Contains(out, ".agents/skills") || !strings.Contains(out, "review") {
+		t.Errorf("doctor = %q, want a warning that the skill will not load", out)
 	}
 }

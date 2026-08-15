@@ -10,26 +10,27 @@ import (
 	"github.com/nboliv/ocp/internal/launch"
 )
 
-const execLong = `Executa um comando qualquer dentro do HOME sombra de um perfil.
+const execLong = `Run any command inside a profile's shadow HOME.
 
-É assim que se instala uma skill em um perfil só. O "npx skills" resolve o
-diretório global a partir do $HOME, então rodando por baixo do sandbox ele
-escreve em <perfil>/.agents/skills em vez de ~/.agents/skills:
+This is how you install a skill into a single profile. "npx skills" resolves the
+global directory from $HOME, so running it under the sandbox writes into
+<profile>/.agents/skills instead of ~/.agents/skills:
 
   ocp exec backend -- npx skills add mattpocock/skills -g
 
-Cuidado: o HOME sombra isola tudo, não só as skills. Um "ocp exec X -- claude"
-rodaria o Claude Code com um ~/.claude vazio.`
+Careful: the shadow HOME isolates everything, not just skills. An
+"ocp exec X -- claude" would run Claude Code with an empty ~/.claude.`
 
 func newExecCmd(env *Env) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "exec <perfil> [--] <comando> [args...]",
-		Short: "Roda um comando com o HOME sombra do perfil",
+		Use:   "exec <profile> [--] <command> [args...]",
+		Short: "Run a command with the profile's shadow HOME",
 		Long:  execLong,
 		Example: `  ocp exec backend -- npx skills add mattpocock/skills -g
   ocp exec backend -- npx skills list -g
   ocp exec backend -- env`,
-		// O comando pode ter flags próprias (-g, --force), que não são nossas.
+		// The command may have flags of its own (-g, --force) that are not
+		// ours.
 		DisableFlagParsing:    true,
 		DisableFlagsInUseLine: true,
 		ValidArgsFunction:     CompleteProfiles(1),
@@ -45,17 +46,18 @@ func runExec(cmd *cobra.Command, env *Env, args []string) error {
 		return cmd.Help()
 	}
 	if len(args) == 0 {
-		return fmt.Errorf("informe o perfil e o comando — ex.: ocp exec backend -- npx skills list -g")
+		return fmt.Errorf("give the profile and the command — e.g.: ocp exec backend -- npx skills list -g")
 	}
 
 	name := args[0]
 	rest := args[1:]
-	// O "--" é opcional: só serve para o shell e para a leitura humana.
+	// The "--" is optional: it is only there for the shell and for human
+	// readers.
 	if len(rest) > 0 && rest[0] == "--" {
 		rest = rest[1:]
 	}
 	if len(rest) == 0 {
-		return fmt.Errorf("informe o comando a executar — ex.: ocp exec %s -- npx skills list -g", name)
+		return fmt.Errorf("give the command to run — e.g.: ocp exec %s -- npx skills list -g", name)
 	}
 
 	dir, err := env.Store.Resolve(name)
@@ -65,17 +67,17 @@ func runExec(cmd *cobra.Command, env *Env, args []string) error {
 
 	bin, err := exec.LookPath(rest[0])
 	if err != nil {
-		return fmt.Errorf("comando %q não encontrado no PATH: %w", rest[0], err)
+		return fmt.Errorf("command %q not found on PATH: %w", rest[0], err)
 	}
 
-	// Sempre isolado: rodar o exec sem sandbox seria o mesmo que rodar o
-	// comando direto no shell, e escreveria no home real. O modo estrito do
-	// perfil, quando marcado, vem junto — para que "ocp exec X -- opencode"
-	// enxergue o mesmo que "ocp X".
+	// Always isolated: running exec without the sandbox would be the same as
+	// running the command straight from the shell, and would write into the
+	// real home. The profile's strict mode, when marked, comes along — so that
+	// "ocp exec X -- opencode" sees the same as "ocp X".
 	envVars, err := launch.Environ(env.Store, name, dir, env.RealHome(), launch.Options{})
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(cmd.ErrOrStderr(), "ocp: %s (HOME do perfil %q)\n", strings.Join(rest, " "), name)
+	fmt.Fprintf(cmd.ErrOrStderr(), "ocp: %s (HOME of profile %q)\n", strings.Join(rest, " "), name)
 	return env.Launcher.Launch(bin, rest[1:], envVars)
 }

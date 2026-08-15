@@ -1,13 +1,14 @@
 package profile
 
-// Vínculo de projeto.
+// Project binding.
 //
-// O perfil "atual" do ocp (.current, na raiz dos perfis) é um estado global:
-// dois terminais abertos em projetos diferentes disputam o mesmo registro, e
-// quem abriu por último decide o que o "ocp" sem argumentos vai fazer.
+// ocp's "current" profile (.current, at the profiles root) is global state: two
+// terminals open in different projects fight over the same record, and whoever
+// opened last decides what a bare "ocp" is going to do.
 //
-// Um arquivo .ocp na raiz do projeto resolve isso amarrando o perfil ao lugar
-// onde se trabalha, e não ao relógio. Ele contém só o nome do perfil.
+// An .ocp file at the project root solves that by tying the profile to the
+// place where you work, rather than to the clock. It holds only the profile
+// name.
 
 import (
 	"errors"
@@ -20,28 +21,28 @@ import (
 	"github.com/nboliv/ocp/internal/vcs"
 )
 
-// BindFile é o arquivo que amarra um diretório a um perfil.
+// BindFile is the file that ties a directory to a profile.
 const BindFile = ".ocp"
 
-// EnvSelect escolhe o perfil quando não há nome no comando nem vínculo no
-// projeto. O nome espelha o OCX_PROFILE do ocx; ela é lida pelo ocp, ao
-// contrário de OPENCODE_PROFILE, que o ocp apenas exporta.
+// EnvSelect picks the profile when there is neither a name on the command line
+// nor a binding in the project. The name mirrors ocx's OCX_PROFILE; it is read
+// by ocp, unlike OPENCODE_PROFILE, which ocp merely exports.
 const EnvSelect = "OCP_PROFILE"
 
-// Binding descreve o vínculo encontrado a partir de um diretório.
+// Binding describes the binding found starting from a directory.
 type Binding struct {
-	// Name é o perfil declarado no arquivo.
+	// Name is the profile declared in the file.
 	Name string
-	// Path é o .ocp que declarou o vínculo.
+	// Path is the .ocp that declared the binding.
 	Path string
 }
 
-// FindBinding sobe de startDir procurando um arquivo .ocp, parando no
-// diretório que contém .git (inclusive) ou na raiz do sistema. Devolve nil
-// quando não há vínculo — o caso comum.
+// FindBinding walks up from startDir looking for an .ocp file, stopping at the
+// directory containing .git (inclusive) or at the filesystem root. It returns
+// nil when there is no binding — the common case.
 //
-// A subida imita a do próprio OpenCode ao procurar configuração de projeto:
-// quem trabalha em um subdiretório do repositório encontra o .ocp da raiz.
+// The walk mirrors OpenCode's own when looking for project configuration:
+// working in a subdirectory of the repository finds the .ocp at the root.
 func FindBinding(startDir string) (*Binding, error) {
 	dir := filepath.Clean(startDir)
 	for {
@@ -56,8 +57,8 @@ func FindBinding(startDir string) (*Binding, error) {
 			return nil, err
 		}
 
-		// O repositório é o teto da busca: um .ocp acima dele pertence a outro
-		// contexto, não a este projeto.
+		// The repository is the ceiling of the search: an .ocp above it belongs
+		// to another context, not to this project.
 		if vcs.IsRepoRoot(dir) {
 			return nil, nil
 		}
@@ -69,13 +70,13 @@ func FindBinding(startDir string) (*Binding, error) {
 	}
 }
 
-// readBinding lê e valida o nome de perfil declarado em path.
+// readBinding reads and validates the profile name declared in path.
 func readBinding(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
-	// Só a primeira linha não vazia: o resto pode ser comentário.
+	// Only the first non-empty line: the rest may be a comment.
 	var name string
 	for _, line := range strings.Split(string(data), "\n") {
 		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
@@ -84,7 +85,7 @@ func readBinding(path string) (string, error) {
 		}
 	}
 	if name == "" {
-		return "", fmt.Errorf("%s não declara nenhum perfil", path)
+		return "", fmt.Errorf("%s declares no profile", path)
 	}
 	if err := ValidateName(name); err != nil {
 		return "", fmt.Errorf("%s: %w", path, err)
@@ -92,28 +93,28 @@ func readBinding(path string) (string, error) {
 	return name, nil
 }
 
-// WriteBinding grava o vínculo de dir para o perfil name.
+// WriteBinding writes the binding from dir to the profile name.
 func WriteBinding(dir, name string) (string, error) {
 	if err := ValidateName(name); err != nil {
 		return "", err
 	}
 	path := filepath.Join(dir, BindFile)
-	content := fmt.Sprintf("%s\n\n# Perfil do ocp para este projeto. Criado por \"ocp bind\".\n", name)
+	content := fmt.Sprintf("%s\n\n# ocp profile for this project. Created by \"ocp bind\".\n", name)
 	if err := os.WriteFile(path, []byte(content), filePerm); err != nil {
-		return "", fmt.Errorf("não foi possível gravar %s: %w", path, err)
+		return "", fmt.Errorf("could not write %s: %w", path, err)
 	}
 	return path, nil
 }
 
-// RemoveBinding apaga o vínculo de dir. Devolve o caminho removido, ou ""
-// quando não havia vínculo ali.
+// RemoveBinding deletes dir's binding. It returns the removed path, or "" when
+// there was no binding there.
 func RemoveBinding(dir string) (string, error) {
 	path := filepath.Join(dir, BindFile)
 	if err := os.Remove(path); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return "", nil
 		}
-		return "", fmt.Errorf("não foi possível remover %s: %w", path, err)
+		return "", fmt.Errorf("could not remove %s: %w", path, err)
 	}
 	return path, nil
 }

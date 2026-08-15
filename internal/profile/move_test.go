@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestMoveRenomeiaAgenteEDefaultAgent(t *testing.T) {
+func TestMoveRenamesAgentAndDefaultAgent(t *testing.T) {
 	s := newTestStore(t)
 	mustCreate(t, s, "backend")
 
@@ -16,18 +16,18 @@ func TestMoveRenomeiaAgenteEDefaultAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	if filepath.Base(dir) != "api" {
-		t.Errorf("dir = %q, quer terminar em api", dir)
+		t.Errorf("dir = %q, want it to end in api", dir)
 	}
 	if s.Exists("backend") {
-		t.Error("o perfil antigo continua existindo")
+		t.Error("the old profile still exists")
 	}
 
 	agent := readFile(t, filepath.Join(dir, AgentDir, "api.md"))
 	if !strings.Contains(agent, "name: api") {
-		t.Errorf("frontmatter = %q, quer name: api", agent)
+		t.Errorf("frontmatter = %q, want name: api", agent)
 	}
 	if _, err := os.Stat(filepath.Join(dir, AgentDir, "backend.md")); err == nil {
-		t.Error("o agente antigo não foi renomeado")
+		t.Error("the old agent was not renamed")
 	}
 
 	cfg, err := LoadConfig(dir)
@@ -35,34 +35,34 @@ func TestMoveRenomeiaAgenteEDefaultAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg["default_agent"] != "api" {
-		t.Errorf("default_agent = %v, quer api", cfg["default_agent"])
+		t.Errorf("default_agent = %v, want api", cfg["default_agent"])
 	}
 }
 
-func TestMoveLevaOsDadosIsolados(t *testing.T) {
+func TestMoveCarriesTheIsolatedData(t *testing.T) {
 	s := newTestStore(t)
-	mustCreate(t, s, "pessoal")
-	if err := s.SetDataIsolated("pessoal", true); err != nil {
+	mustCreate(t, s, "personal")
+	if err := s.SetDataIsolated("personal", true); err != nil {
 		t.Fatal(err)
 	}
-	// Uma credencial de verdade: é o que não pode ficar para trás.
-	writeFile(t, filepath.Join(s.DataPath("pessoal"), "opencode", "auth.json"), `{"a":1}`)
+	// A real credential: that is what must not be left behind.
+	writeFile(t, filepath.Join(s.DataPath("personal"), "opencode", "auth.json"), `{"a":1}`)
 
-	if _, err := s.Move("pessoal", "privado"); err != nil {
+	if _, err := s.Move("personal", "private"); err != nil {
 		t.Fatal(err)
 	}
-	if !s.DataIsolated("privado") {
-		t.Error("o perfil renomeado perdeu o isolamento de dados")
+	if !s.DataIsolated("private") {
+		t.Error("the renamed profile lost its data isolation")
 	}
-	if got := CredentialsPresent(s.DataPath("privado")); len(got) != 1 {
-		t.Errorf("credenciais em privado = %v, quer auth.json", got)
+	if got := CredentialsPresent(s.DataPath("private")); len(got) != 1 {
+		t.Errorf("credentials in private = %v, want auth.json", got)
 	}
-	if _, err := os.Stat(s.DataPath("pessoal")); err == nil {
-		t.Error("os dados antigos ficaram para trás e viraram órfãos com credencial")
+	if _, err := os.Stat(s.DataPath("personal")); err == nil {
+		t.Error("the old data was left behind and became an orphan holding a credential")
 	}
 }
 
-func TestMoveAtualizaOPerfilAtual(t *testing.T) {
+func TestMoveUpdatesTheCurrentProfile(t *testing.T) {
 	s := newTestStore(t)
 	mustCreate(t, s, "backend")
 	if err := s.SetCurrent("backend"); err != nil {
@@ -77,11 +77,11 @@ func TestMoveAtualizaOPerfilAtual(t *testing.T) {
 		t.Fatal(err)
 	}
 	if current != "api" {
-		t.Errorf("current = %q, quer api", current)
+		t.Errorf("current = %q, want api", current)
 	}
 }
 
-func TestMoveDescartaOHomeSombra(t *testing.T) {
+func TestMoveDiscardsTheShadowHome(t *testing.T) {
 	s := newTestStore(t)
 	mustCreate(t, s, "backend")
 	shadow := s.HomePath("backend")
@@ -93,39 +93,39 @@ func TestMoveDescartaOHomeSombra(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(shadow); err == nil {
-		t.Error("o HOME sombra antigo sobrou; ele é remontado no launch e não deve virar órfão")
+		t.Error("the old shadow HOME was left over; it is rebuilt on launch and must not become an orphan")
 	}
 }
 
-func TestMoveRecusaDestinoExistente(t *testing.T) {
+func TestMoveRejectsExistingDestination(t *testing.T) {
 	s := newTestStore(t)
 	mustCreate(t, s, "backend")
 	mustCreate(t, s, "frontend")
 
 	if _, err := s.Move("backend", "frontend"); err == nil {
-		t.Fatal("quer erro ao renomear sobre um perfil existente")
+		t.Fatal("want an error when renaming over an existing profile")
 	}
-	// E nada pode ter sido mexido.
+	// And nothing may have been touched.
 	if !s.Exists("backend") || !s.Exists("frontend") {
-		t.Error("os perfis foram alterados apesar do erro")
+		t.Error("the profiles were changed despite the error")
 	}
 }
 
-func TestMoveParaOMesmoNomeNaoFazNada(t *testing.T) {
+func TestMoveToTheSameNameDoesNothing(t *testing.T) {
 	s := newTestStore(t)
 	mustCreate(t, s, "backend")
 
 	if _, err := s.Move("backend", "backend"); err != nil {
-		t.Fatalf("renomear para o mesmo nome deveria ser inócuo: %v", err)
+		t.Fatalf("renaming to the same name should be harmless: %v", err)
 	}
 	if !s.Exists("backend") {
-		t.Error("o perfil sumiu")
+		t.Error("the profile vanished")
 	}
 }
 
-func TestMoveRecusaOrigemInexistente(t *testing.T) {
+func TestMoveRejectsMissingSource(t *testing.T) {
 	s := newTestStore(t)
-	if _, err := s.Move("fantasma", "api"); err == nil {
-		t.Error("quer erro ao renomear um perfil que não existe")
+	if _, err := s.Move("ghost", "api"); err == nil {
+		t.Error("want an error when renaming a profile that does not exist")
 	}
 }

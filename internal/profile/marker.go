@@ -1,20 +1,21 @@
 package profile
 
-// Marcadores de perfil.
+// Profile markers.
 //
-// Toda opção que vale por perfil — modo estrito, isolamento de dados, binário
-// próprio — é ligada por um arquivo dentro do próprio perfil. O nome começa com
-// ponto porque o perfil é lido pelo OpenCode como se fosse ~/.config/opencode:
-// qualquer coisa visível ali viraria configuração dele. As listagens do ocp
-// também ignoram entradas ocultas, então o marcador não polui "ocp skills" e
-// afins.
+// Every per-profile option — strict mode, data isolation, a binary of its own —
+// is switched on by a file inside the profile itself. The name starts with a
+// dot because the profile is read by OpenCode as if it were
+// ~/.config/opencode: anything visible in there would become configuration for
+// it. ocp's own listings also ignore hidden entries, so the marker does not
+// pollute "ocp skills" and friends.
 //
-// Guardar a opção dentro do perfil — e não em um índice na raiz — é o que faz
-// "ocp clone" e "ocp import" a herdarem de graça, "ocp mv" a levar junto e
-// "ocp rm" a apagar com o resto.
+// Keeping the option inside the profile — and not in an index at the root — is
+// what makes "ocp clone" and "ocp import" inherit it for free, "ocp mv" carry
+// it along and "ocp rm" delete it with the rest.
 //
-// Este arquivo é só o mecanismo. Cada opção é declarada onde ela é explicada:
-// o modo estrito e o binário em options.go, o isolamento de dados em data.go.
+// This file is only the mechanism. Each option is declared where it is
+// explained: strict mode and the binary in options.go, data isolation in
+// data.go.
 
 import (
 	"errors"
@@ -25,24 +26,25 @@ import (
 	"strings"
 )
 
-// marker descreve um arquivo marcador dentro do perfil.
+// marker describes a marker file inside the profile.
 type marker struct {
-	// file é o nome do arquivo, sempre começando com ponto.
+	// file is the file name, always starting with a dot.
 	file string
-	// on e off completam "não foi possível ..." quando ligar ou desligar a
-	// opção falha. Marcadores diferentes falam de coisas diferentes: um se liga
-	// e desliga, outro se fixa e se remove.
+	// on and off complete "could not ..." when switching the option on or off
+	// fails. Different markers talk about different things: one is switched on
+	// and off, another is pinned and unpinned.
 	on, off string
-	// explain devolve o texto escrito ao ligar a opção. Ninguém o lê: existe
-	// para explicar o arquivo a quem o encontrar no perfil. Marcadores que
-	// guardam um valor (e não um estado) deixam isso nil.
+	// explain returns the text written when the option is switched on. Nobody
+	// reads it: it exists to explain the file to whoever finds it in the
+	// profile. Markers that hold a value (rather than a state) leave this nil.
 	explain func(s *Store, name string) string
-	// after roda depois de ligar, para o que o arquivo não resolve sozinho.
+	// after runs after switching on, for what the file does not settle on its
+	// own.
 	after func(s *Store, name string) error
 }
 
-// hasMarker informa se o marcador está presente no perfil. Um nome inválido
-// nunca tem marcador — perguntar não é operação que deva falhar.
+// hasMarker reports whether the marker is present in the profile. An invalid
+// name never has a marker — asking is not an operation that should fail.
 func (s *Store) hasMarker(name string, m marker) bool {
 	if ValidateName(name) != nil {
 		return false
@@ -51,12 +53,12 @@ func (s *Store) hasMarker(name string, m marker) bool {
 	return err == nil
 }
 
-// readMarker devolve a primeira linha do marcador, sem espaços nas bordas, ou
-// "" quando ele não existe ou não pode ser lido.
+// readMarker returns the first line of the marker, trimmed, or "" when it does
+// not exist or cannot be read.
 //
-// Só a primeira linha: assim dá para deixar um comentário embaixo do valor. Um
-// marcador ilegível não vira erro — cair no padrão é melhor do que impedir o
-// perfil de abrir por causa de um arquivo auxiliar.
+// Only the first line: that way you can leave a comment below the value. An
+// unreadable marker does not become an error — falling back to the default
+// beats keeping the profile from opening because of an auxiliary file.
 func (s *Store) readMarker(name string, m marker) string {
 	if ValidateName(name) != nil {
 		return ""
@@ -69,14 +71,14 @@ func (s *Store) readMarker(name string, m marker) string {
 	return strings.TrimSpace(line)
 }
 
-// putMarker grava o marcador com content. O perfil precisa existir.
+// putMarker writes the marker with content. The profile must exist.
 func (s *Store) putMarker(name string, m marker, content string) error {
 	dir, err := s.Resolve(name)
 	if err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(dir, m.file), []byte(content), filePerm); err != nil {
-		return fmt.Errorf("não foi possível %s: %w", m.on, err)
+		return fmt.Errorf("could not %s: %w", m.on, err)
 	}
 	if m.after != nil {
 		return m.after(s, name)
@@ -84,21 +86,21 @@ func (s *Store) putMarker(name string, m marker, content string) error {
 	return nil
 }
 
-// dropMarker remove o marcador. Ele não existir não é erro: desligar o que já
-// está desligado é o resultado que se queria.
+// dropMarker removes the marker. Its absence is not an error: switching off
+// what is already off is the intended result.
 func (s *Store) dropMarker(name string, m marker) error {
 	dir, err := s.Resolve(name)
 	if err != nil {
 		return err
 	}
 	if err := os.Remove(filepath.Join(dir, m.file)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("não foi possível %s: %w", m.off, err)
+		return fmt.Errorf("could not %s: %w", m.off, err)
 	}
 	return nil
 }
 
-// toggleMarker liga ou desliga uma opção de estado, escrevendo a explicação do
-// marcador ao ligar.
+// toggleMarker switches a state option on or off, writing the marker's
+// explanation when switching on.
 func (s *Store) toggleMarker(name string, m marker, on bool) error {
 	if !on {
 		return s.dropMarker(name, m)

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// leakyHome monta um home real com as pastas que o OpenCode acha pelo cwd.
+// leakyHome builds a real home with the folders OpenCode finds through the cwd.
 func leakyHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
@@ -24,85 +24,85 @@ func mustMkdir(t *testing.T, path string) string {
 	return path
 }
 
-func TestCheckCwdDetectaHomeComoProjeto(t *testing.T) {
+func TestCheckCwdDetectsHomeAsProject(t *testing.T) {
 	home := leakyHome(t)
 
 	leak := CheckCwd(home, home)
 	if leak == nil {
-		t.Fatal("CheckCwd = nil, quer vazamento: o cwd é o próprio home")
+		t.Fatal("CheckCwd = nil, want a leak: the cwd is the home itself")
 	}
 	if strings.Join(leak.Dirs, ",") != ".claude,.opencode" {
-		t.Errorf("Dirs = %v, quer .claude e .opencode (sem .agents, que não existe)", leak.Dirs)
+		t.Errorf("Dirs = %v, want .claude and .opencode (no .agents, which does not exist)", leak.Dirs)
 	}
 	if w := leak.Warning(); !strings.Contains(w, "~/.claude") || !strings.HasSuffix(w, "\n") {
 		t.Errorf("Warning = %q", w)
 	}
 }
 
-func TestCheckCwdSubindoAteOHome(t *testing.T) {
+func TestCheckCwdWalkingUpToTheHome(t *testing.T) {
 	home := leakyHome(t)
-	dir := mustMkdir(t, filepath.Join(home, "projetos", "sem-git"))
+	dir := mustMkdir(t, filepath.Join(home, "projects", "no-git"))
 
 	leak := CheckCwd(dir, home)
 	if leak == nil {
-		t.Fatal("CheckCwd = nil, quer vazamento: nada interrompe a subida até o home")
+		t.Fatal("CheckCwd = nil, want a leak: nothing stops the walk up to the home")
 	}
 	if leak.Cwd != dir || leak.Home != home {
 		t.Errorf("leak = %+v", leak)
 	}
 }
 
-func TestCheckCwdParaNaRaizDoRepo(t *testing.T) {
+func TestCheckCwdStopsAtTheRepoRoot(t *testing.T) {
 	home := leakyHome(t)
-	repo := mustMkdir(t, filepath.Join(home, "projetos", "app"))
+	repo := mustMkdir(t, filepath.Join(home, "projects", "app"))
 	mustMkdir(t, filepath.Join(repo, ".git"))
 	sub := mustMkdir(t, filepath.Join(repo, "internal", "api"))
 
 	for _, dir := range []string{repo, sub} {
 		if leak := CheckCwd(dir, home); leak != nil {
-			t.Errorf("CheckCwd(%s) = %+v, quer nil: o .git interrompe a subida", dir, leak)
+			t.Errorf("CheckCwd(%s) = %+v, want nil: the .git stops the walk", dir, leak)
 		}
 	}
 }
 
-// Em worktrees e submódulos o .git é um arquivo, não um diretório.
-func TestCheckCwdAceitaGitComoArquivo(t *testing.T) {
+// In worktrees and submodules .git is a file, not a directory.
+func TestCheckCwdAcceptsGitAsAFile(t *testing.T) {
 	home := leakyHome(t)
 	repo := mustMkdir(t, filepath.Join(home, "worktree"))
-	mustWrite(t, filepath.Join(repo, ".git"), "gitdir: /outro/lugar\n")
+	mustWrite(t, filepath.Join(repo, ".git"), "gitdir: /somewhere/else\n")
 
 	if leak := CheckCwd(repo, home); leak != nil {
-		t.Errorf("CheckCwd = %+v, quer nil", leak)
+		t.Errorf("CheckCwd = %+v, want nil", leak)
 	}
 }
 
-func TestCheckCwdForaDoHome(t *testing.T) {
+func TestCheckCwdOutsideTheHome(t *testing.T) {
 	home := leakyHome(t)
-	fora := mustMkdir(t, filepath.Join(t.TempDir(), "trabalho"))
+	outside := mustMkdir(t, filepath.Join(t.TempDir(), "work"))
 
-	if leak := CheckCwd(fora, home); leak != nil {
-		t.Errorf("CheckCwd = %+v, quer nil: o cwd está fora do home", leak)
+	if leak := CheckCwd(outside, home); leak != nil {
+		t.Errorf("CheckCwd = %+v, want nil: the cwd is outside the home", leak)
 	}
 }
 
-// Sem nenhuma das pastas de LeakSources não há o que vazar, mesmo abrindo o
-// opencode dentro do home.
-func TestCheckCwdHomeSemConfigDeAgente(t *testing.T) {
+// With none of the LeakSources folders there is nothing to leak, even opening
+// opencode inside the home.
+func TestCheckCwdHomeWithoutAgentConfig(t *testing.T) {
 	home := t.TempDir()
 	mustWrite(t, filepath.Join(home, ".gitconfig"), "[user]\n")
 
 	if leak := CheckCwd(home, home); leak != nil {
-		t.Errorf("CheckCwd = %+v, quer nil", leak)
+		t.Errorf("CheckCwd = %+v, want nil", leak)
 	}
 }
 
-// Um .opencode/ solto não interrompe a busca — só o .git interrompe.
-func TestCheckCwdIgnoraOpencodeComoMarcador(t *testing.T) {
+// A lone .opencode/ does not stop the search — only .git does.
+func TestCheckCwdIgnoresOpencodeAsAMarker(t *testing.T) {
 	home := leakyHome(t)
-	dir := mustMkdir(t, filepath.Join(home, "projeto"))
+	dir := mustMkdir(t, filepath.Join(home, "project"))
 	mustMkdir(t, filepath.Join(dir, ".opencode"))
 
 	if leak := CheckCwd(dir, home); leak == nil {
-		t.Error("CheckCwd = nil, quer vazamento: .opencode não é raiz de projeto")
+		t.Error("CheckCwd = nil, want a leak: .opencode is not a project root")
 	}
 }

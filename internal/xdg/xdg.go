@@ -1,12 +1,12 @@
-// Package xdg centraliza as variáveis do XDG Base Directory que o ocp lê, e a
-// manipulação do ambiente que ele entrega ao opencode.
+// Package xdg centralizes the XDG Base Directory variables ocp reads, and the
+// environment manipulation it hands over to opencode.
 //
-// Os dois assuntos moram juntos porque na prática são o mesmo: todo ponto do
-// ocp que mexe em uma variável de ambiente está movendo uma raiz XDG — ou o
-// próprio HOME — para dentro ou para fora de um perfil. Antes deste pacote,
-// profile e sandbox descobriam a raiz padrão com o mesmo corpo de função, e
-// sandbox e cmdutil tinham cada um a sua cópia da rotina que substitui uma
-// chave em []string.
+// Both concerns live together because in practice they are the same one: every
+// place in ocp that touches an environment variable is moving an XDG root — or
+// HOME itself — into or out of a profile. Before this package, profile and
+// sandbox discovered the default root with the same function body, and sandbox
+// and cmdutil each had their own copy of the routine that replaces a key in a
+// []string.
 package xdg
 
 import (
@@ -16,43 +16,43 @@ import (
 	"strings"
 )
 
-// As raízes do XDG Base Directory que o ocp move ao isolar um perfil.
+// The XDG Base Directory roots ocp moves when isolating a profile.
 const (
 	ConfigHome = "XDG_CONFIG_HOME"
 	DataHome   = "XDG_DATA_HOME"
 	CacheHome  = "XDG_CACHE_HOME"
 	StateHome  = "XDG_STATE_HOME"
 
-	// Home não é XDG, mas é a variável que move todas as outras de uma vez —
-	// é nela que o HOME sombra se apoia.
+	// Home is not XDG, but it is the variable that moves all the others at
+	// once — it is what the shadow HOME rests on.
 	Home = "HOME"
 )
 
-// Base devolve a raiz apontada por key no ambiente do processo, ou
-// <home>/<fallback...> quando a variável não está definida.
+// Base returns the root pointed at by key in the process environment, or
+// <home>/<fallback...> when the variable is not set.
 //
-// Serve também a variáveis que não são do XDG (OCP_PROFILES_DIR), porque a
-// forma é a mesma: uma variável que sobrescreve um caminho relativo ao home.
+// It also serves variables that are not XDG (OCP_PROFILES_DIR), because the
+// shape is the same: a variable that overrides a home-relative path.
 func Base(key string, fallback ...string) (string, error) {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		return ExpandHome(v)
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", fmt.Errorf("não foi possível determinar o diretório home: %w", err)
+		return "", fmt.Errorf("could not determine the home directory: %w", err)
 	}
 	return filepath.Join(append([]string{home}, fallback...)...), nil
 }
 
-// ExpandHome troca um "~" inicial pelo home do usuário. Caminhos sem til
-// voltam apenas limpos.
+// ExpandHome replaces a leading "~" with the user's home directory. Paths
+// without a tilde come back merely cleaned.
 func ExpandHome(p string) (string, error) {
 	if p != "~" && !strings.HasPrefix(p, "~"+string(filepath.Separator)) {
 		return filepath.Clean(p), nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", fmt.Errorf("não foi possível expandir %q: %w", p, err)
+		return "", fmt.Errorf("could not expand %q: %w", p, err)
 	}
 	if p == "~" {
 		return home, nil
@@ -60,8 +60,8 @@ func ExpandHome(p string) (string, error) {
 	return filepath.Join(home, p[2:]), nil
 }
 
-// Set devolve uma cópia de env com key=value definido, substituindo qualquer
-// ocorrência anterior da mesma chave.
+// Set returns a copy of env with key=value set, replacing any previous
+// occurrence of the same key.
 func Set(env []string, key, value string) []string {
 	prefix := key + "="
 	out := make([]string, 0, len(env)+1)
@@ -74,9 +74,9 @@ func Set(env []string, key, value string) []string {
 	return append(out, prefix+value)
 }
 
-// Lookup devolve o valor de key em env, ou "" quando a chave não está lá.
-// Diferente de os.Getenv, ele consulta o ambiente que será entregue ao
-// processo filho, e não o do processo atual.
+// Lookup returns the value of key in env, or "" when the key is not there.
+// Unlike os.Getenv, it inspects the environment that will be handed to the
+// child process, not the current one.
 func Lookup(env []string, key string) string {
 	prefix := key + "="
 	for _, kv := range env {

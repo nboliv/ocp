@@ -1,0 +1,96 @@
+# Contributing to ocp
+
+Thanks for taking the time. `ocp` is a small Go CLI with no runtime
+dependencies beyond `cobra` and `yaml.v3`, so getting started is quick.
+
+## Language
+
+The code, comments, commit messages, issues and CLI output are in **English**.
+
+The documentation exists in two versions: [`README.md`](README.md) (English, the
+canonical one) and [`README.pt-BR.md`](README.pt-BR.md) (Portuguese). A change
+that alters user-visible behaviour should update both — if you are not
+comfortable writing the Portuguese one, say so in the pull request and it will
+be handled.
+
+## Getting set up
+
+Requires **Go 1.22+**. The build uses `CGO_ENABLED=0`, so there is no C
+toolchain to install.
+
+```bash
+git clone https://github.com/nboliv/ocp.git
+cd ocp
+make build      # builds ./ocp
+make test       # go test ./...
+make lint       # gofmt -l + go vet
+```
+
+`make help` lists every target.
+
+## Before opening a pull request
+
+Run what CI runs:
+
+```bash
+make lint
+go test -race ./...
+```
+
+CI additionally builds on Linux and macOS and cross-compiles for
+`darwin/linux` on `amd64/arm64` (`make release`).
+
+## Conventions
+
+- **Tests come with the change.** Every package has tests next to the code;
+  behaviour changes should extend them rather than only be described in the pull
+  request.
+- **Comments explain why, not what.** The existing comments are written that way
+  on purpose — they carry decisions and measurements (which opencode version a
+  behaviour was verified against, why a knob exists). Keep that tone.
+- **The domain returns data; the CLI writes sentences.** `internal/profile`
+  returns typed errors carrying the facts (`NotFoundError`,
+  `EntriesNotFoundError`); the wording lives in `internal/cli/text.go`. Do not
+  format user-facing prose inside the domain packages.
+- **`--json` is a contract.** The human-readable output can change whenever it
+  improves; the JSON shapes in `internal/cli/jsonout.go` are consumed by scripts
+  and statuslines, so changing a field is a breaking change worth calling out.
+- **New configuration kinds are one line.** Adding a kind (`mcp/`, `theme/`, …)
+  means one entry in `kindSpecs` (`internal/profile/kind.go`) plus a label in
+  `kindTexts` (`internal/cli/text.go`) — the commands, completions and listings
+  come for free. If you find yourself editing more than that, something in the
+  registry needs fixing first.
+
+## Anything that touches isolation
+
+The shadow HOME (`internal/sandbox`), the launch environment
+(`internal/launch`) and the data isolation (`internal/profile/data.go`) are the
+delicate parts: a mistake there can leak global configuration into a profile, or
+write into the user's real home.
+
+Changes in those areas should say **how they were verified**, and against which
+opencode version. The existing comments cite measurements (for example, 37
+skills loaded without strict mode versus 2 with it, on opencode 1.18.10) — a new
+claim deserves the same treatment.
+
+## Reporting bugs
+
+Open an issue with the output of:
+
+```bash
+ocp doctor
+ocp --version
+opencode --version
+```
+
+`ocp doctor` is designed to surface exactly the states that break silently, so
+it is usually the fastest path to a diagnosis.
+
+## Security
+
+Do not open a public issue for a vulnerability. See [SECURITY.md](SECURITY.md).
+
+## License
+
+By contributing, you agree that your contributions are licensed under the
+project's [MIT License](LICENSE).

@@ -30,7 +30,7 @@ jobs:
         run: |
           out=$(gofmt -l .)
           if [ -n "$out" ]; then
-            echo "gofmt pendente em:"
+            echo "gofmt pending in:"
             echo "$out"
             exit 1
           fi
@@ -42,10 +42,10 @@ jobs:
         run: go build ./...
 
       - name: go test
-        # O detector de corrida precisa de cgo no Linux (no macOS ele passa
-        # mesmo sem, o que escondia a quebra em metade da matriz). O
-        # CGO_ENABLED=0 do job vale para o build e para o release, onde o que
-        # se quer é um binário estático — não para os testes.
+        # The race detector needs cgo on Linux (on macOS it passes even without
+        # it, which used to hide the breakage in half the matrix). The job's
+        # CGO_ENABLED=0 is meant for the build and the release, where a static
+        # binary is the point — not for the tests.
         run: go test -race ./...
         env:
           CGO_ENABLED: "1"
@@ -67,17 +67,17 @@ jobs:
           grep -q '"default_agent": "backend-v2"' "$OCP_PROFILES_DIR/backend-v2/opencode.json"
           test -f "$OCP_PROFILES_DIR/backend-v2/agent/backend-v2.md"
 
-          # import a partir de uma "config global" de mentira
+          # import from a fake "global config"
           fake_config="$(mktemp -d)/opencode"
-          mkdir -p "$fake_config/agents" "$fake_config/node_modules/pesado"
+          mkdir -p "$fake_config/agents" "$fake_config/node_modules/heavy"
           echo '{}' > "$fake_config/opencode.json"
-          printf -- '---\nname: importado\n---\n' > "$fake_config/agents/importado.md"
+          printf -- '---\nname: imported\n---\n' > "$fake_config/agents/imported.md"
           ./ocp import lab --from "$fake_config"
-          ./ocp agents lab | grep -q importado
+          ./ocp agents lab | grep -q imported
           test ! -e "$OCP_PROFILES_DIR/lab/node_modules"
 
-          # remoções
-          ./ocp agents rm lab importado
+          # removals
+          ./ocp agents rm lab imported
           ./ocp clear backend-v2 -f
           ./ocp rm lab backend-v2 -f
           ./ocp list | grep -qv backend-v2
@@ -95,3 +95,19 @@ jobs:
 
       - name: release binaries
         run: make release
+
+  govulncheck:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: scan for known vulnerabilities
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          "$(go env GOPATH)/bin/govulncheck" ./...

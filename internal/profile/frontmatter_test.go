@@ -10,60 +10,60 @@ func TestParseFrontmatter(t *testing.T) {
 		wantDescription string
 	}{
 		{
-			name:            "completo",
-			input:           "---\nname: backend\ndescription: Agente de backend\n---\n\ncorpo\n",
+			name:            "complete",
+			input:           "---\nname: backend\ndescription: Backend agent\n---\n\nbody\n",
 			wantName:        "backend",
-			wantDescription: "Agente de backend",
+			wantDescription: "Backend agent",
 		},
 		{
-			name:     "sem description",
+			name:     "no description",
 			input:    "---\nname: backend\n---\n",
 			wantName: "backend",
 		},
 		{
-			name:  "sem frontmatter",
-			input: "# título\n\ntexto\n",
+			name:  "no frontmatter",
+			input: "# title\n\ntext\n",
 		},
 		{
-			name:  "delimitador de abertura ausente",
+			name:  "missing opening delimiter",
 			input: "name: backend\n---\n",
 		},
 		{
-			name:  "frontmatter não fechado",
+			name:  "unclosed frontmatter",
 			input: "---\nname: backend\n",
 		},
 		{
-			name:            "fechado com reticências",
+			name:            "closed with ellipsis",
 			input:           "---\nname: backend\ndescription: x\n...\n",
 			wantName:        "backend",
 			wantDescription: "x",
 		},
 		{
-			name:            "com CRLF",
-			input:           "---\r\nname: backend\r\ndescription: Agente\r\n---\r\n",
+			name:            "with CRLF",
+			input:           "---\r\nname: backend\r\ndescription: Agent\r\n---\r\n",
 			wantName:        "backend",
-			wantDescription: "Agente",
+			wantDescription: "Agent",
 		},
 		{
-			name:            "description com aspas e dois-pontos",
-			input:           "---\ndescription: \"Faz X: rápido\"\n---\n",
-			wantDescription: "Faz X: rápido",
+			name:            "description with quotes and a colon",
+			input:           "---\ndescription: \"Does X: fast\"\n---\n",
+			wantDescription: "Does X: fast",
 		},
 		{
-			name:            "description multilinha",
-			input:           "---\ndescription: >-\n  linha um\n  linha dois\n---\n",
-			wantDescription: "linha um linha dois",
+			name:            "multiline description",
+			input:           "---\ndescription: >-\n  line one\n  line two\n---\n",
+			wantDescription: "line one line two",
 		},
 		{
-			name:  "yaml inválido não quebra",
-			input: "---\nname: [isso: não\n---\n",
+			name:  "invalid yaml does not break",
+			input: "---\nname: [this: not\n---\n",
 		},
 		{
-			name:  "frontmatter vazio",
+			name:  "empty frontmatter",
 			input: "---\n---\n",
 		},
 		{
-			name:  "description não escalar é ignorada",
+			name:  "non-scalar description is ignored",
 			input: "---\ndescription:\n  - a\n  - b\n---\n",
 		},
 	}
@@ -72,10 +72,10 @@ func TestParseFrontmatter(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fm := ParseFrontmatter([]byte(tc.input))
 			if got := fm.String("name"); got != tc.wantName {
-				t.Errorf("name = %q, quer %q", got, tc.wantName)
+				t.Errorf("name = %q, want %q", got, tc.wantName)
 			}
 			if got := fm.String("description"); got != tc.wantDescription {
-				t.Errorf("description = %q, quer %q", got, tc.wantDescription)
+				t.Errorf("description = %q, want %q", got, tc.wantDescription)
 			}
 		})
 	}
@@ -90,42 +90,42 @@ func TestSetFrontmatterField(t *testing.T) {
 		wantChanged bool
 	}{
 		{
-			name:        "substitui preservando o corpo",
+			name:        "replaces while preserving the body",
 			input:       "---\nname: backend\ndescription: x\n---\n\n# backend\n",
 			value:       "backend-v2",
 			want:        "---\nname: backend-v2\ndescription: x\n---\n\n# backend\n",
 			wantChanged: true,
 		},
 		{
-			name:        "preserva indentação e espaçamento",
+			name:        "preserves indentation and spacing",
 			input:       "---\n  name   : backend\n---\n",
-			value:       "novo",
-			want:        "---\n  name   : novo\n---\n",
+			value:       "new",
+			want:        "---\n  name   : new\n---\n",
 			wantChanged: true,
 		},
 		{
-			name:        "aspas quando o valor precisa",
+			name:        "quotes when the value needs it",
 			input:       "---\nname: backend\n---\n",
-			value:       "com: dois-pontos",
-			want:        "---\nname: \"com: dois-pontos\"\n---\n",
+			value:       "with: a colon",
+			want:        "---\nname: \"with: a colon\"\n---\n",
 			wantChanged: true,
 		},
 		{
-			name:  "sem frontmatter não altera nada",
-			input: "# só markdown\nname: backend\n",
-			value: "novo",
-			want:  "# só markdown\nname: backend\n",
+			name:  "no frontmatter changes nothing",
+			input: "# just markdown\nname: backend\n",
+			value: "new",
+			want:  "# just markdown\nname: backend\n",
 		},
 		{
-			name:  "chave ausente não altera nada",
+			name:  "a missing key changes nothing",
 			input: "---\ndescription: x\n---\n",
-			value: "novo",
+			value: "new",
 			want:  "---\ndescription: x\n---\n",
 		},
 		{
-			name:  "não mexe em ocorrências fora do frontmatter",
+			name:  "does not touch occurrences outside the frontmatter",
 			input: "---\ndescription: x\n---\n\nname: backend\n",
-			value: "novo",
+			value: "new",
 			want:  "---\ndescription: x\n---\n\nname: backend\n",
 		},
 	}
@@ -134,26 +134,26 @@ func TestSetFrontmatterField(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got, changed := SetFrontmatterField([]byte(tc.input), "name", tc.value)
 			if changed != tc.wantChanged {
-				t.Errorf("changed = %v, quer %v", changed, tc.wantChanged)
+				t.Errorf("changed = %v, want %v", changed, tc.wantChanged)
 			}
 			if string(got) != tc.want {
-				t.Errorf("resultado =\n%q\nquer\n%q", got, tc.want)
+				t.Errorf("result =\n%q\nwant\n%q", got, tc.want)
 			}
 		})
 	}
 }
 
 func TestSetFrontmatterFieldRoundTrips(t *testing.T) {
-	input := []byte("---\nname: antigo\ndescription: mantida\nmode: primary\n---\n\ncorpo\n")
-	out, changed := SetFrontmatterField(input, "name", "novo")
+	input := []byte("---\nname: old\ndescription: kept\nmode: primary\n---\n\nbody\n")
+	out, changed := SetFrontmatterField(input, "name", "new")
 	if !changed {
-		t.Fatal("esperava changed=true")
+		t.Fatal("expected changed=true")
 	}
 	fm := ParseFrontmatter(out)
-	if got := fm.String("name"); got != "novo" {
+	if got := fm.String("name"); got != "new" {
 		t.Errorf("name = %q", got)
 	}
-	if got := fm.String("description"); got != "mantida" {
+	if got := fm.String("description"); got != "kept" {
 		t.Errorf("description = %q", got)
 	}
 	if got := fm.String("mode"); got != "primary" {

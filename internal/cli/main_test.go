@@ -14,7 +14,7 @@ import (
 	"github.com/nboliv/ocp/internal/term"
 )
 
-// fakeLauncher registra a chamada em vez de executar o opencode.
+// fakeLauncher records the call instead of running opencode.
 type fakeLauncher struct {
 	called bool
 	bin    string
@@ -52,15 +52,16 @@ type harness struct {
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "profiles")
-	// Necessário para as funções de completion, que abrem o Store do ambiente.
+	// Needed by the completion functions, which open the Store from the
+	// environment.
 	t.Setenv(profile.EnvProfilesDir, root)
-	// Evita depender do opencode estar instalado.
+	// Avoids depending on opencode being installed.
 	t.Setenv(launch.EnvBin, "/bin/echo")
 
-	// As variáveis que o próprio ocp lê não podem vazar do shell de quem roda
-	// os testes: com OCP_PROFILE definida, por exemplo, o menu interativo nunca
-	// apareceria. TMUX entra na lista porque o rename da janela chamaria o tmux
-	// de verdade durante o teste.
+	// The variables ocp itself reads must not leak in from the shell of
+	// whoever runs the tests: with OCP_PROFILE set, for instance, the
+	// interactive menu would never appear. TMUX is on the list because the
+	// window rename would call the real tmux during the test.
 	for _, key := range []string{
 		profile.EnvSelect,
 		launch.EnvSharedHome,
@@ -80,7 +81,8 @@ func newHarness(t *testing.T) *harness {
 	}
 }
 
-// run executa o ocp com args e devolve stdout+stderr combinados e o erro.
+// run executes ocp with args and returns the combined stdout+stderr and the
+// error.
 func (h *harness) run(args ...string) (string, error) {
 	h.t.Helper()
 	env := &Env{Store: h.store, Launcher: h.launcher}
@@ -90,8 +92,8 @@ func (h *harness) run(args ...string) (string, error) {
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
 	cmd.SetIn(h.stdin)
-	// Slice não-nil: com nil o cobra cai em os.Args, que num teste traz as
-	// flags do próprio "go test".
+	// A non-nil slice: with nil, cobra falls back to os.Args, which in a test
+	// carries "go test"'s own flags.
 	cmd.SetArgs(append([]string{}, args...))
 
 	err := cmd.Execute()
@@ -110,8 +112,8 @@ func (h *harness) mustRun(args ...string) string {
 func TestListEmptyProfilesDir(t *testing.T) {
 	h := newHarness(t)
 	out := h.mustRun("list")
-	if !strings.Contains(out, "nenhum perfil") || !strings.Contains(out, "ocp new") {
-		t.Errorf("saída = %q", out)
+	if !strings.Contains(out, "no profiles") || !strings.Contains(out, "ocp new") {
+		t.Errorf("output = %q", out)
 	}
 }
 
@@ -125,7 +127,7 @@ func TestNewThenList(t *testing.T) {
 		t.Errorf("list = %q", out)
 	}
 
-	// Estrutura no disco.
+	// The structure on disk.
 	dir := h.store.Path("backend")
 	for _, p := range []string{
 		profile.ConfigFile,
@@ -134,7 +136,7 @@ func TestNewThenList(t *testing.T) {
 		profile.PluginDir,
 	} {
 		if _, err := os.Stat(filepath.Join(dir, p)); err != nil {
-			t.Errorf("faltou %s: %v", p, err)
+			t.Errorf("%s is missing: %v", p, err)
 		}
 	}
 }
@@ -143,7 +145,7 @@ func TestNewDuplicateFails(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 	if _, err := h.run("new", "backend"); err == nil {
-		t.Fatal("esperava erro ao recriar o perfil")
+		t.Fatal("expected an error when recreating the profile")
 	}
 }
 
@@ -154,10 +156,10 @@ func TestListingCommandsOnEmptyProfile(t *testing.T) {
 	if out := h.mustRun("agents", "backend"); !strings.Contains(out, "backend") {
 		t.Errorf("agents = %q", out)
 	}
-	if out := h.mustRun("skills", "backend"); !strings.Contains(out, "nenhuma skill") {
+	if out := h.mustRun("skills", "backend"); !strings.Contains(out, "no skills") {
 		t.Errorf("skills = %q", out)
 	}
-	if out := h.mustRun("plugins", "backend"); !strings.Contains(out, "nenhum plugin") {
+	if out := h.mustRun("plugins", "backend"); !strings.Contains(out, "no plugins") {
 		t.Errorf("plugins = %q", out)
 	}
 }
@@ -167,25 +169,25 @@ func TestListingCommandsWithContent(t *testing.T) {
 	h.mustRun("new", "backend")
 	dir := h.store.Path("backend")
 
-	write(t, filepath.Join(dir, profile.AgentDir, "revisor.md"),
-		"---\nname: revisor\ndescription: Revisa PRs\n---\n")
-	write(t, filepath.Join(dir, profile.AgentDir, "sem-fm.md"), "# cru\n")
+	write(t, filepath.Join(dir, profile.AgentDir, "reviewer.md"),
+		"---\nname: reviewer\ndescription: Reviews PRs\n---\n")
+	write(t, filepath.Join(dir, profile.AgentDir, "no-fm.md"), "# raw\n")
 	write(t, filepath.Join(dir, profile.SkillsDir, "deploy", profile.SkillFile),
-		"---\nname: deploy\ndescription: Publica a app\n---\n")
-	write(t, filepath.Join(dir, profile.SkillsDir, "incompleta", "notas.md"), "x")
+		"---\nname: deploy\ndescription: Publishes the app\n---\n")
+	write(t, filepath.Join(dir, profile.SkillsDir, "incomplete", "notes.md"), "x")
 	write(t, filepath.Join(dir, profile.PluginDir, "hooks.ts"), "export default {}\n")
 
 	agents := h.mustRun("agents", "backend")
-	for _, want := range []string{"revisor", "Revisa PRs", "sem-fm", "(sem description)"} {
+	for _, want := range []string{"reviewer", "Reviews PRs", "no-fm", "(no description)"} {
 		if !strings.Contains(agents, want) {
-			t.Errorf("agents = %q, faltou %q", agents, want)
+			t.Errorf("agents = %q, missing %q", agents, want)
 		}
 	}
 
 	skills := h.mustRun("skills", "backend")
-	for _, want := range []string{"deploy", "Publica a app", "incompleta", "(sem SKILL.md)"} {
+	for _, want := range []string{"deploy", "Publishes the app", "incomplete", "(no SKILL.md)"} {
 		if !strings.Contains(skills, want) {
-			t.Errorf("skills = %q, faltou %q", skills, want)
+			t.Errorf("skills = %q, missing %q", skills, want)
 		}
 	}
 
@@ -204,16 +206,16 @@ func TestCommandsOnMissingProfileSuggest(t *testing.T) {
 		{"plugins", "nope"},
 		{"path", "nope"},
 		{"show", "nope"},
-		{"clone", "nope", "novo"},
+		{"clone", "nope", "new"},
 	} {
 		_, err := h.run(args...)
 		if err == nil {
-			t.Errorf("ocp %v deveria falhar", args)
+			t.Errorf("ocp %v should fail", args)
 			continue
 		}
 		msg := err.Error()
-		if !strings.Contains(msg, "não encontrado") || !strings.Contains(msg, "backend") {
-			t.Errorf("ocp %v: erro = %q, deveria sugerir os perfis", args, msg)
+		if !strings.Contains(msg, "not found") || !strings.Contains(msg, "backend") {
+			t.Errorf("ocp %v: error = %q, should suggest the profiles", args, msg)
 		}
 	}
 }
@@ -226,10 +228,10 @@ func TestCloneCommand(t *testing.T) {
 	dst := h.store.Path("backend-v2")
 	data, err := os.ReadFile(filepath.Join(dst, profile.AgentDir, "backend-v2.md"))
 	if err != nil {
-		t.Fatalf("agente renomeado: %v", err)
+		t.Fatalf("renamed agent: %v", err)
 	}
 	if got := profile.ParseFrontmatter(data).String("name"); got != "backend-v2" {
-		t.Errorf("name = %q, quer backend-v2", got)
+		t.Errorf("name = %q, want backend-v2", got)
 	}
 	cfg, err := os.ReadFile(filepath.Join(dst, profile.ConfigFile))
 	if err != nil {
@@ -249,7 +251,7 @@ func TestPathAndCurrent(t *testing.T) {
 	}
 
 	if _, err := h.run("current"); err == nil {
-		t.Error("current sem uso prévio deveria falhar")
+		t.Error("current with no prior use should fail")
 	}
 
 	h.mustRun("backend")
@@ -257,7 +259,7 @@ func TestPathAndCurrent(t *testing.T) {
 		t.Errorf("current = %q", got)
 	}
 	if out := h.mustRun("list"); !strings.Contains(out, "* backend") {
-		t.Errorf("list deveria marcar o perfil atual: %q", out)
+		t.Errorf("list should mark the current profile: %q", out)
 	}
 }
 
@@ -265,36 +267,37 @@ func TestRootIsolatesProfileWithShadowHome(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 
-	h.mustRun("backend", "--model", "opus", "-x", "arquivo.md")
+	h.mustRun("backend", "--model", "opus", "-x", "file.md")
 
 	if !h.launcher.called {
-		t.Fatal("launcher não foi chamado")
+		t.Fatal("the launcher was not called")
 	}
-	if got, want := strings.Join(h.launcher.args, " "), "--model opus -x arquivo.md"; got != want {
-		t.Errorf("args = %q, quer %q", got, want)
+	if got, want := strings.Join(h.launcher.args, " "), "--model opus -x file.md"; got != want {
+		t.Errorf("args = %q, want %q", got, want)
 	}
 
-	// O opencode roda num HOME sombra, não no home real.
+	// opencode runs in a shadow HOME, not in the real home.
 	shadow := h.launcher.envValue("HOME")
 	if want := h.store.HomePath("backend"); shadow != want {
-		t.Errorf("HOME = %q, quer %q", shadow, want)
+		t.Errorf("HOME = %q, want %q", shadow, want)
 	}
 	if got, want := h.launcher.envValue("XDG_CONFIG_HOME"), filepath.Join(shadow, ".config"); got != want {
-		t.Errorf("XDG_CONFIG_HOME = %q, quer %q", got, want)
+		t.Errorf("XDG_CONFIG_HOME = %q, want %q", got, want)
 	}
 
-	// E dentro dele, ~/.config/opencode É o perfil.
+	// And inside it, ~/.config/opencode IS the profile.
 	target, err := os.Readlink(filepath.Join(shadow, ".config", "opencode"))
 	if err != nil {
 		t.Fatalf("link .config/opencode: %v", err)
 	}
 	if want := h.store.Path("backend"); target != want {
-		t.Errorf(".config/opencode -> %q, quer %q", target, want)
+		t.Errorf(".config/opencode -> %q, want %q", target, want)
 	}
 
-	// OPENCODE_CONFIG_DIR não é definida: no sandbox ela causaria carga dupla.
+	// OPENCODE_CONFIG_DIR is not set: in the sandbox it would cause a double
+	// load.
 	if got := h.launcher.envValue(profile.EnvConfigDir); got != "" {
-		t.Errorf("%s = %q, deveria ficar vazia no modo isolado", profile.EnvConfigDir, got)
+		t.Errorf("%s = %q, should stay empty in isolated mode", profile.EnvConfigDir, got)
 	}
 }
 
@@ -306,10 +309,10 @@ func TestRootSharedModeKeepsGlobalConfig(t *testing.T) {
 			h.mustRun(args...)
 
 			if got, want := h.launcher.envValue(profile.EnvConfigDir), h.store.Path("backend"); got != want {
-				t.Errorf("%s = %q, quer %q", profile.EnvConfigDir, got, want)
+				t.Errorf("%s = %q, want %q", profile.EnvConfigDir, got, want)
 			}
 			if got := h.launcher.envValue("HOME"); got == h.store.HomePath("backend") {
-				t.Error("modo compartilhado não deveria montar HOME sombra")
+				t.Error("shared mode should not build a shadow HOME")
 			}
 		})
 	}
@@ -322,7 +325,7 @@ func TestRootSharedModeViaEnv(t *testing.T) {
 	h.mustRun("backend")
 
 	if got, want := h.launcher.envValue(profile.EnvConfigDir), h.store.Path("backend"); got != want {
-		t.Errorf("%s = %q, quer %q", profile.EnvConfigDir, got, want)
+		t.Errorf("%s = %q, want %q", profile.EnvConfigDir, got, want)
 	}
 }
 
@@ -331,10 +334,10 @@ func TestRootMissingProfileDoesNotLaunch(t *testing.T) {
 	h.mustRun("new", "backend")
 
 	if _, err := h.run("nope"); err == nil {
-		t.Fatal("esperava erro")
+		t.Fatal("expected an error")
 	}
 	if h.launcher.called {
-		t.Error("não deveria ter chamado o opencode")
+		t.Error("it should not have called opencode")
 	}
 }
 
@@ -346,10 +349,10 @@ func TestRootPropagatesExitCode(t *testing.T) {
 	_, err := h.run("backend")
 	exitErr, ok := err.(*launch.ExitError)
 	if !ok {
-		t.Fatalf("erro = %T (%v), quer *launch.ExitError", err, err)
+		t.Fatalf("error = %T (%v), want *launch.ExitError", err, err)
 	}
 	if exitErr.Code != 42 {
-		t.Errorf("código = %d, quer 42", exitErr.Code)
+		t.Errorf("code = %d, want 42", exitErr.Code)
 	}
 }
 
@@ -369,25 +372,25 @@ func TestRootInteractivePicker(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := h.store.Path("frontend"); target != want {
-		t.Errorf("perfil escolhido = %q, quer %q", target, want)
+		t.Errorf("chosen profile = %q, want %q", target, want)
 	}
 }
 
 func TestRootInteractivePickerErrors(t *testing.T) {
 	h := newHarness(t)
 
-	// Sem perfis.
+	// With no profiles.
 	if _, err := h.run(); err == nil {
-		t.Error("menu sem perfis deveria falhar")
+		t.Error("a menu with no profiles should fail")
 	}
 
 	h.mustRun("new", "backend")
 	h.stdin.WriteString("99\n")
 	if _, err := h.run(); err == nil {
-		t.Error("escolha fora do intervalo deveria falhar")
+		t.Error("an out-of-range choice should fail")
 	}
 	if h.launcher.called {
-		t.Error("não deveria ter chamado o opencode")
+		t.Error("it should not have called opencode")
 	}
 }
 
@@ -399,19 +402,19 @@ func TestRootHelpDoesNotLaunch(t *testing.T) {
 			t.Errorf("ocp %s = %q", arg, out)
 		}
 		if h.launcher.called {
-			t.Fatalf("ocp %s não deveria executar o opencode", arg)
+			t.Fatalf("ocp %s should not run opencode", arg)
 		}
 	}
 }
 
 func TestRootUnknownFlagIsExplained(t *testing.T) {
 	h := newHarness(t)
-	_, err := h.run("--nao-existe")
+	_, err := h.run("--does-not-exist")
 	if err == nil {
-		t.Fatal("esperava erro")
+		t.Fatal("expected an error")
 	}
-	if !strings.Contains(err.Error(), "flag desconhecida") {
-		t.Errorf("erro = %q", err.Error())
+	if !strings.Contains(err.Error(), "unknown flag") {
+		t.Errorf("error = %q", err.Error())
 	}
 }
 
@@ -430,31 +433,31 @@ func TestProfileCompletion(t *testing.T) {
 		want []string
 	}{
 		{
-			name: "raiz completa perfis",
+			name: "the root completes profiles",
 			fn:   func() ([]string, cobra.ShellCompDirective) { return completeRoot(root, nil, "back") },
 			want: []string{"backend", "backoffice"},
 		},
 		{
-			name: "raiz sem prefixo",
+			name: "the root with no prefix",
 			fn:   func() ([]string, cobra.ShellCompDirective) { return completeRoot(root, nil, "") },
 			want: []string{"backend", "backoffice", "frontend"},
 		},
 		{
-			name: "raiz não completa argumentos do opencode",
+			name: "the root does not complete opencode arguments",
 			fn: func() ([]string, cobra.ShellCompDirective) {
 				return completeRoot(root, []string{"backend"}, "")
 			},
 			want: nil,
 		},
 		{
-			name: "path completa perfis",
+			name: "path completes profiles",
 			fn: func() ([]string, cobra.ShellCompDirective) {
 				return CompleteProfiles(1)(root, nil, "front")
 			},
 			want: []string{"frontend"},
 		},
 		{
-			name: "clone só completa o primeiro argumento",
+			name: "clone only completes the first argument",
 			fn: func() ([]string, cobra.ShellCompDirective) {
 				return CompleteProfiles(1)(root, []string{"backend"}, "")
 			},
@@ -466,7 +469,7 @@ func TestProfileCompletion(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got, _ := tc.fn()
 			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
-				t.Errorf("completion = %v, quer %v", got, tc.want)
+				t.Errorf("completion = %v, want %v", got, tc.want)
 			}
 		})
 	}
@@ -477,7 +480,7 @@ func TestCompletionCommandExists(t *testing.T) {
 	for _, shell := range []string{"bash", "zsh"} {
 		out := h.mustRun("completion", shell)
 		if !strings.Contains(out, "ocp") {
-			t.Errorf("completion %s não menciona ocp", shell)
+			t.Errorf("completion %s does not mention ocp", shell)
 		}
 	}
 }

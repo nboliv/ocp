@@ -8,7 +8,7 @@ import (
 	"github.com/nboliv/ocp/internal/profile"
 )
 
-func TestShowPerfilCompartilhado(t *testing.T) {
+func TestShowSharingProfile(t *testing.T) {
 	real := fakeDataHome(t)
 	h := newHarness(t)
 	h.seed("backend")
@@ -18,99 +18,99 @@ func TestShowPerfilCompartilhado(t *testing.T) {
 	for _, want := range []string{
 		"backend",
 		h.store.Path("backend"),
-		"compartilhados com o home real",
+		"shared with the real home",
 		real,
-		"agente padrão",
+		"default agent",
 	} {
 		if !strings.Contains(out, want) {
-			t.Errorf("show = %q, faltou %q", out, want)
+			t.Errorf("show = %q, missing %q", out, want)
 		}
 	}
-	// As contagens de cada tipo aparecem.
-	for _, label := range []string{"agentes", "skills", "comandos", "plugins"} {
+	// The counts of each kind show up.
+	for _, label := range []string{"agents", "skills", "commands", "plugins"} {
 		if !strings.Contains(out, label) {
-			t.Errorf("show = %q, faltou a linha de %s", out, label)
+			t.Errorf("show = %q, missing the %s line", out, label)
 		}
 	}
 }
 
-func TestShowContaOsItens(t *testing.T) {
+func TestShowCountsTheItems(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
-	h.seed("backend") // 1 revisor + 1 agente do new, 1 skill, 1 comando, 1 plugin
+	h.seed("backend") // 1 reviewer + 1 agent from new, 1 skill, 1 command, 1 plugin
 
 	out := h.mustRun("show", "backend")
-	for _, want := range []string{"agentes  2", "skills  1", "comandos  1", "plugins  1"} {
-		// O tabwriter alinha com dois espaços no mínimo.
+	for _, want := range []string{"agents  2", "skills  1", "commands  1", "plugins  1"} {
+		// tabwriter aligns with at least two spaces.
 		if !strings.Contains(normalize(out), normalize(want)) {
-			t.Errorf("show = %q, faltou %q", out, want)
+			t.Errorf("show = %q, missing %q", out, want)
 		}
 	}
 }
 
-func TestShowPerfilIsolado(t *testing.T) {
+func TestShowIsolatedProfile(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
-	h.mustRun("new", "trabalho", "--isolate-data")
+	h.mustRun("new", "work", "--isolate-data")
 
-	out := h.mustRun("show", "trabalho")
-	if !strings.Contains(out, "isolados em "+h.store.DataPath("trabalho")) {
+	out := h.mustRun("show", "work")
+	if !strings.Contains(out, "isolated in "+h.store.DataPath("work")) {
 		t.Errorf("show = %q", out)
 	}
-	if !strings.Contains(out, "nenhuma — autentique") {
-		t.Errorf("show deveria avisar que falta credencial: %q", out)
+	if !strings.Contains(out, "none — authenticate") {
+		t.Errorf("show should warn that a credential is missing: %q", out)
 	}
 
-	write(t, filepath.Join(h.store.DataPath("trabalho"), "opencode", "auth.json"), "{}")
-	out = h.mustRun("show", "trabalho")
+	write(t, filepath.Join(h.store.DataPath("work"), "opencode", "auth.json"), "{}")
+	out = h.mustRun("show", "work")
 	if !strings.Contains(out, "auth.json") {
-		t.Errorf("show deveria listar a credencial: %q", out)
+		t.Errorf("show should list the credential: %q", out)
 	}
 }
 
-func TestShowMarcaOPerfilAtual(t *testing.T) {
+func TestShowMarksTheCurrentProfile(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 
-	if out := h.mustRun("show", "backend"); strings.Contains(out, "perfil atual") {
-		t.Errorf("nenhum perfil foi usado ainda: %q", out)
+	if out := h.mustRun("show", "backend"); strings.Contains(out, "current profile") {
+		t.Errorf("no profile has been used yet: %q", out)
 	}
 	h.mustRun("backend")
-	if out := h.mustRun("show", "backend"); !strings.Contains(out, "perfil atual") {
+	if out := h.mustRun("show", "backend"); !strings.Contains(out, "current profile") {
 		t.Errorf("show = %q", out)
 	}
 }
 
-func TestShowAgentePadrao(t *testing.T) {
+func TestShowDefaultAgent(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 
-	// O "new" já grava default_agent.
-	if out := h.mustRun("show", "backend"); !strings.Contains(out, "agente padrão") {
+	// "new" already writes default_agent.
+	if out := h.mustRun("show", "backend"); !strings.Contains(out, "default agent") {
 		t.Errorf("show = %q", out)
 	}
 
 	write(t, filepath.Join(h.store.Path("backend"), profile.ConfigFile), `{}`)
-	if out := h.mustRun("show", "backend"); !strings.Contains(out, "(não definido)") {
-		t.Errorf("show sem default_agent = %q", out)
+	if out := h.mustRun("show", "backend"); !strings.Contains(out, "(not set)") {
+		t.Errorf("show without default_agent = %q", out)
 	}
 }
 
-func TestShowRejeitaJSONInvalido(t *testing.T) {
+func TestShowRejectsInvalidJSON(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
 	h.mustRun("new", "backend")
-	write(t, filepath.Join(h.store.Path("backend"), profile.ConfigFile), "{quebrado")
+	write(t, filepath.Join(h.store.Path("backend"), profile.ConfigFile), "{broken")
 
 	if _, err := h.run("show", "backend"); err == nil {
-		t.Fatal("esperava erro de JSON inválido")
+		t.Fatal("expected an invalid-JSON error")
 	}
 }
 
-// normalize colapsa espaços para os testes não dependerem do alinhamento do
-// tabwriter.
+// normalize collapses whitespace so the tests do not depend on tabwriter's
+// alignment.
 func normalize(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }

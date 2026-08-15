@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/nboliv/ocp/security/advisories/new
+    about: Report privately, never through a public issue.
+  - name: OpenCode itself
+    url: https://github.com/sst/opencode/issues
+    about: For behaviour of opencode rather than of ocp.

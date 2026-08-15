@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// A manipulação do ambiente mudou de casa: ver internal/xdg.
+// Environment manipulation moved out: see internal/xdg.
 
 func TestLookBinRespectsOverride(t *testing.T) {
 	t.Setenv(EnvBin, "/bin/echo")
@@ -19,12 +19,12 @@ func TestLookBinRespectsOverride(t *testing.T) {
 }
 
 func TestLookBinReportsMissingBinary(t *testing.T) {
-	t.Setenv(EnvBin, "binario-que-nao-existe-ocp")
+	t.Setenv(EnvBin, "binary-that-does-not-exist-ocp")
 	_, err := LookBin()
 	if err == nil {
-		t.Fatal("esperava erro")
+		t.Fatal("expected an error")
 	}
-	if !strings.Contains(err.Error(), "binario-que-nao-existe-ocp") {
-		t.Errorf("erro = %q", err.Error())
+	if !strings.Contains(err.Error(), "binary-that-does-not-exist-ocp") {
+		t.Errorf("error = %q", err.Error())
 	}
 }

@@ -18,33 +18,33 @@ func TestMoveCommand(t *testing.T) {
 		t.Errorf("mv = %q", out)
 	}
 	if h.store.Exists("backend") || !h.store.Exists("api") {
-		t.Error("o perfil não foi renomeado")
+		t.Error("the profile was not renamed")
 	}
 	if !strings.Contains(h.mustRun("list"), "api") {
-		t.Error("o perfil renomeado não aparece no list")
+		t.Error("the renamed profile does not show up in list")
 	}
 }
 
-func TestMoveCommandRecusaDestinoExistente(t *testing.T) {
+func TestMoveCommandRejectsExistingDestination(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 	h.mustRun("new", "frontend")
 
 	if out, err := h.run("mv", "backend", "frontend"); err == nil {
-		t.Fatalf("quer erro ao renomear sobre um perfil existente\n%s", out)
+		t.Fatalf("want an error when renaming over an existing profile\n%s", out)
 	}
 }
 
-func TestMoveCommandRecusaNomeInvalido(t *testing.T) {
+func TestMoveCommandRejectsInvalidName(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 
-	if out, err := h.run("mv", "backend", "../fuga"); err == nil {
-		t.Fatalf("quer erro: o nome escaparia da raiz dos perfis\n%s", out)
+	if out, err := h.run("mv", "backend", "../escape"); err == nil {
+		t.Fatalf("want an error: the name would escape the profiles root\n%s", out)
 	}
 }
 
-func TestMoveMantemOPerfilAbrivel(t *testing.T) {
+func TestMoveKeepsTheProfileOpenable(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 	h.mustRun("mv", "backend", "api")
@@ -55,24 +55,24 @@ func TestMoveMantemOPerfilAbrivel(t *testing.T) {
 		t.Fatal(err)
 	}
 	if target != h.store.Path("api") {
-		t.Errorf("perfil aberto = %s, quer api", target)
+		t.Errorf("opened profile = %s, want api", target)
 	}
 }
 
-func TestRemoveDryRunNaoApaga(t *testing.T) {
+func TestRemoveDryRunDeletesNothing(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 
 	out := h.mustRun("rm", "backend", "--dry-run")
-	if !strings.Contains(out, "nada foi apagado") {
+	if !strings.Contains(out, "nothing was deleted") {
 		t.Errorf("rm --dry-run = %q", out)
 	}
 	if !h.store.Exists("backend") {
-		t.Fatal("--dry-run apagou o perfil")
+		t.Fatal("--dry-run deleted the profile")
 	}
 }
 
-func TestClearDryRunNaoApaga(t *testing.T) {
+func TestClearDryRunDeletesNothing(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 	dir := h.store.Path("backend")
@@ -80,7 +80,7 @@ func TestClearDryRunNaoApaga(t *testing.T) {
 		"---\nname: deploy\n---\n")
 
 	out := h.mustRun("clear", "backend", "--dry-run")
-	if !strings.Contains(out, "nada foi apagado") {
+	if !strings.Contains(out, "nothing was deleted") {
 		t.Errorf("clear --dry-run = %q", out)
 	}
 	entries, err := profile.List(dir, profile.KindSkill)
@@ -88,11 +88,11 @@ func TestClearDryRunNaoApaga(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(entries) != 1 {
-		t.Errorf("skills = %d, quer 1: --dry-run não pode apagar", len(entries))
+		t.Errorf("skills = %d, want 1: --dry-run must not delete", len(entries))
 	}
 }
 
-func TestBinarioPorPerfilVenceOPadrao(t *testing.T) {
+func TestPerProfileBinaryBeatsTheDefault(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 	if err := h.store.SetBin("backend", "/bin/ls"); err != nil {
@@ -101,29 +101,29 @@ func TestBinarioPorPerfilVenceOPadrao(t *testing.T) {
 
 	h.mustRun("backend")
 	if h.launcher.bin != "/bin/ls" {
-		t.Errorf("bin = %q, quer o binário fixado pelo perfil", h.launcher.bin)
+		t.Errorf("bin = %q, want the binary pinned by the profile", h.launcher.bin)
 	}
 
-	// E o perfil sem marcador continua no binário padrão do ambiente.
+	// And a profile with no marker stays on the environment's default binary.
 	h.mustRun("new", "frontend")
 	h.mustRun("frontend")
 	if h.launcher.bin != "/bin/echo" {
-		t.Errorf("bin = %q, quer /bin/echo", h.launcher.bin)
+		t.Errorf("bin = %q, want /bin/echo", h.launcher.bin)
 	}
 }
 
-func TestBinarioPorPerfilInexistenteFalha(t *testing.T) {
+func TestMissingPerProfileBinaryFails(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
-	if err := h.store.SetBin("backend", "/nao/existe/opencode"); err != nil {
+	if err := h.store.SetBin("backend", "/does/not/exist/opencode"); err != nil {
 		t.Fatal(err)
 	}
 
 	out, err := h.run("backend")
 	if err == nil {
-		t.Fatalf("quer erro quando o binário fixado sumiu\n%s", out)
+		t.Fatalf("want an error when the pinned binary is gone\n%s", out)
 	}
 	if h.launcher.called {
-		t.Error("não deveria ter lançado nada")
+		t.Error("it should not have launched anything")
 	}
 }

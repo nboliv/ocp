@@ -1,10 +1,10 @@
-// Package cli monta os comandos do ocp: o que cada um faz, o que ele aceita e
-// como ele conta o resultado.
+// Package cli assembles ocp's commands: what each one does, what it accepts
+// and how it reports the result.
 //
-// Ele fica fora do cmd/ para poder ser testado como pacote — os testes que
-// exercitam "ocp rm", "ocp doctor" e as completions vivem aqui, ao lado do
-// código, e o cmd/ocp/main.go fica com o que só o binário faz: ler a versão de
-// build e devolver o código de saída.
+// It sits outside cmd/ so it can be tested as a package — the tests that
+// exercise "ocp rm", "ocp doctor" and the completions live here, next to the
+// code, and cmd/ocp/main.go keeps only what the binary alone does: read the
+// build version and return the exit code.
 package cli
 
 import (
@@ -17,14 +17,14 @@ import (
 	"github.com/nboliv/ocp/internal/profile"
 )
 
-// Env agrupa as dependências que os comandos precisam, para que os testes
-// possam trocar o Store, o Launcher e o lugar de onde o ocp acha que está
-// rodando.
+// Env groups the dependencies the commands need, so that tests can swap the
+// Store, the Launcher and the place ocp thinks it is running from.
 //
-// Getwd e Home são campos, e não chamadas diretas a os.Getwd e os.UserHomeDir,
-// porque o diretório de trabalho e o $HOME são estado global do processo:
-// descrevê-los é mais barato — e mais seguro em testes paralelos — do que
-// trocá-los. Um Env sem eles continua válido e fala com o sistema de verdade.
+// Getwd and Home are fields, rather than direct calls to os.Getwd and
+// os.UserHomeDir, because the working directory and $HOME are process-global
+// state: describing them is cheaper — and safer in parallel tests — than
+// changing them. An Env without them is still valid and talks to the real
+// system.
 type Env struct {
 	Store    *profile.Store
 	Launcher launch.Launcher
@@ -32,7 +32,7 @@ type Env struct {
 	Home     func() (string, error)
 }
 
-// NewEnv monta o Env padrão a partir do ambiente do processo.
+// NewEnv builds the default Env from the process environment.
 func NewEnv() (*Env, error) {
 	store, err := profile.Open()
 	if err != nil {
@@ -46,8 +46,8 @@ func NewEnv() (*Env, error) {
 	}, nil
 }
 
-// Cwd devolve o diretório de trabalho, ou "" quando não há um legível. Quem
-// chama decide o que fazer sem ele — em geral, deixar de opinar.
+// Cwd returns the working directory, or "" when there is no readable one. The
+// caller decides what to do without it — usually, to hold its opinion.
 func (e *Env) Cwd() string {
 	dir, err := e.getwd()
 	if err != nil {
@@ -56,7 +56,7 @@ func (e *Env) Cwd() string {
 	return dir
 }
 
-// RealHome devolve o home real, ou "" quando o sistema não o informa.
+// RealHome returns the real home, or "" when the system does not report it.
 func (e *Env) RealHome() string {
 	home, err := e.home()
 	if err != nil {
@@ -79,8 +79,8 @@ func (e *Env) home() (string, error) {
 	return os.UserHomeDir()
 }
 
-// CompleteProfiles é a ValidArgsFunction usada pelos comandos que recebem um
-// nome de perfil. Lê os diretórios de $OCP_PROFILES_DIR em tempo de execução.
+// CompleteProfiles is the ValidArgsFunction used by the commands that take a
+// profile name. It reads the directories in $OCP_PROFILES_DIR at run time.
 func CompleteProfiles(maxArgs int) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 	return func(_ *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		if maxArgs >= 0 && len(args) >= maxArgs {
@@ -90,8 +90,8 @@ func CompleteProfiles(maxArgs int) func(*cobra.Command, []string, string) ([]str
 	}
 }
 
-// ProfileNames devolve os perfis que começam com prefix. Erros são
-// silenciosos: completion nunca deve poluir o shell.
+// ProfileNames returns the profiles starting with prefix. Errors are silent:
+// completion must never pollute the shell.
 func ProfileNames(prefix string) []string {
 	store, err := profile.Open()
 	if err != nil {

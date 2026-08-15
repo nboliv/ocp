@@ -4,12 +4,18 @@
 *.exe
 *.test
 *.out
+*.prof
+coverage.*
 
 # Go
 vendor/
 
-# Editors / OS
+# Editors / OS / agents
 .DS_Store
 .idea/
 .vscode/
 *.swp
+.claude/
+.aider*
+.env
+.env.*

@@ -8,17 +8,17 @@ import (
 
 func newMoveCmd(env *Env) *cobra.Command {
 	return &cobra.Command{
-		Use:     "mv <antigo> <novo>",
+		Use:     "mv <old> <new>",
 		Aliases: []string{"move", "rename"},
-		Short:   "Renomeia um perfil",
-		Long: "Renomeia o perfil e tudo que é indexado pelo nome dele: o agente\n" +
-			"principal, o \"default_agent\" do opencode.json, os dados isolados e o\n" +
-			"registro de perfil atual.\n\n" +
-			"O HOME sombra antigo é descartado — ele só contém symlinks e é remontado\n" +
-			"no próximo launch.\n\n" +
-			"Um vínculo de projeto (.ocp) que aponte para o nome antigo não é\n" +
-			"atualizado: ele pode estar em qualquer lugar do disco. O \"ocp doctor\"\n" +
-			"não o alcança, mas o próprio ocp avisa ao abrir.",
+		Short:   "Rename a profile",
+		Long: "Renames the profile and everything indexed by its name: the main\n" +
+			"agent, the \"default_agent\" in opencode.json, the isolated data and the\n" +
+			"current-profile record.\n\n" +
+			"The old shadow HOME is discarded — it holds only symlinks and is rebuilt\n" +
+			"on the next launch.\n\n" +
+			"A project binding (.ocp) pointing at the old name is not updated: it may\n" +
+			"be anywhere on disk. \"ocp doctor\" cannot reach it, but ocp itself warns\n" +
+			"when opening.",
 		Args:              cobra.ExactArgs(2),
 		ValidArgsFunction: CompleteProfiles(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -29,12 +29,12 @@ func newMoveCmd(env *Env) *cobra.Command {
 			}
 			out := cmd.OutOrStdout()
 			if src == dst {
-				fmt.Fprintf(out, "perfil %q já se chama assim\n", dst)
+				fmt.Fprintf(out, "profile %q is already called that\n", dst)
 				return nil
 			}
-			fmt.Fprintf(out, "perfil %q renomeado para %q em %s\n", src, dst, dir)
+			fmt.Fprintf(out, "profile %q renamed to %q in %s\n", src, dst, dir)
 			if env.Store.DataIsolated(dst) {
-				fmt.Fprintf(out, "  dados isolados movidos para %s\n", env.Store.DataPath(dst))
+				fmt.Fprintf(out, "  isolated data moved to %s\n", env.Store.DataPath(dst))
 			}
 			return nil
 		},

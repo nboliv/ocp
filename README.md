@@ -1,54 +1,60 @@
 # ocp — OpenCode Profile manager
 
-`ocp` gerencia **múltiplos perfis isolados do [OpenCode](https://opencode.ai)**:
-cada contexto de trabalho (backend, frontend, testar um plugin novo) ganha seu
-próprio conjunto de agentes, skills, comandos, plugins e `opencode.json` — e
-**só enxerga o que é dele**.
+[![CI](https://github.com/nboliv/ocp/actions/workflows/ci.yml/badge.svg)](https://github.com/nboliv/ocp/actions/workflows/ci.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/nboliv/ocp.svg)](https://pkg.go.dev/github.com/nboliv/ocp)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## O problema
+> 🇧🇷 [Leia em português](README.pt-BR.md)
 
-O OpenCode acumula configuração global em vários lugares ao mesmo tempo:
-`~/.config/opencode`, `~/.opencode`, as skills do Claude Code em `~/.claude`, e
-tudo que os plugins instalados globalmente registram. Quando você quer testar um
-plugin novo sem que ele interaja com os que já estão lá, não há um botão de
-"instalação limpa".
+`ocp` manages **multiple isolated [OpenCode](https://opencode.ai) profiles**:
+each working context (backend, frontend, trying out a new plugin) gets its own
+set of agents, skills, commands, plugins and `opencode.json` — and **sees only
+what belongs to it**.
 
-E o caminho que parece óbvio não funciona: `OPENCODE_CONFIG_DIR` **acrescenta**
-um diretório de configuração, não substitui o global. Apontando a variável para
-um diretório vazio, os 26 agentes globais continuam carregando.
+## The problem
 
-O `ocp` resolve isso montando um `$HOME` sombra por perfil — os detalhes estão em
-[Como o isolamento funciona](#como-o-isolamento-funciona). O efeito prático:
+OpenCode piles up global configuration in several places at once:
+`~/.config/opencode`, `~/.opencode`, the Claude Code skills in `~/.claude`, and
+everything registered by globally installed plugins. When you want to try a new
+plugin without it interacting with the ones already there, there is no "clean
+install" button.
+
+And the obvious route does not work: `OPENCODE_CONFIG_DIR` **adds** a
+configuration directory, it does not replace the global one. Point the variable
+at an empty directory and the 26 global agents still load.
+
+`ocp` solves this by building a shadow `$HOME` per profile — the details are in
+[How the isolation works](#how-the-isolation-works). The practical effect:
 
 ```console
-$ opencode debug skill | jq length          # instalação global
+$ opencode debug skill | jq length          # global install
 24
 
-$ ocp novo-perfil debug skill | jq length   # perfil isolado
+$ ocp new-profile debug skill | jq length   # isolated profile
 1
 ```
 
-Além disso, os perfis vivem em um diretório só, o autocomplete do shell os
-descobre sozinho, e você nunca mais edita o `.zshrc` para trocar de contexto.
+On top of that, the profiles live in a single directory, shell autocomplete
+discovers them by itself, and you never edit `.zshrc` to switch context again.
 
 ```console
 $ ocp list
 * backend
   frontend
-  teste-plugin-x
+  test-plugin-x
 
-$ ocp backend            # abre o opencode isolado no perfil backend
-$ ocp                    # menu interativo
+$ ocp backend            # opens opencode isolated in the backend profile
+$ ocp                    # interactive menu
 ```
 
-Por padrão os perfis compartilham a sua conta e o seu histórico: trocar de perfil
-muda a configuração, não o login. Quando você precisa de contas separadas de
-verdade — trabalho e pessoal na mesma máquina —, um perfil pode pedir
-[dados isolados](#dados-isolados-uma-conta-por-perfil).
+By default profiles share your account and your history: switching profiles
+changes the configuration, not the login. When you need genuinely separate
+accounts — work and personal on the same machine — a profile can ask for
+[isolated data](#isolated-data-one-account-per-profile).
 
-## Instalação
+## Installation
 
-Requer **Go 1.22+** (o build usa `CGO_ENABLED=0`, sem dependências de C).
+Requires **Go 1.22+** (the build uses `CGO_ENABLED=0`, with no C dependencies).
 
 ### Via `go install`
 
@@ -56,41 +62,39 @@ Requer **Go 1.22+** (o build usa `CGO_ENABLED=0`, sem dependências de C).
 go install github.com/nboliv/ocp/cmd/ocp@latest
 ```
 
-O binário vai para `$(go env GOPATH)/bin` — garanta que esse diretório está no `PATH`.
+The binary goes to `$(go env GOPATH)/bin` — make sure that directory is on your
+`PATH`.
 
-> Este módulo ainda não foi publicado em um remoto público. Enquanto isso, use o
-> build local abaixo (ou ajuste o caminho do módulo para o seu usuário do GitHub
-> antes de publicar).
-
-### Build local (macOS e Linux)
+### Local build (macOS and Linux)
 
 ```bash
 git clone https://github.com/nboliv/ocp.git
 cd ocp
 make build
-make install                  # copia para ~/.local/bin
+make install                  # copies it to ~/.local/bin
 ```
 
-Para instalar em outro lugar:
+To install somewhere else:
 
 ```bash
 make install PREFIX=/usr/local/bin
 ```
 
-Confira se o destino está no `PATH`:
+Check that the destination is on your `PATH`:
 
 ```bash
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc   # ou ~/.bashrc
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc   # or ~/.bashrc
 ```
 
-> **macOS 26+**: o linker do Go 1.22 não emite `LC_UUID` e o `dyld` recusa o
-> binário resultante. Por isso o `go.mod` fixa `toolchain go1.25.7` — o Go baixa
-> essa versão automaticamente na primeira compilação.
+> **macOS 26+**: the Go 1.22 linker does not emit `LC_UUID` and `dyld` rejects
+> the resulting binary. That is why `go.mod` pins `toolchain go1.25.13` — Go
+> downloads that version automatically on the first build.
 
 ## Autocomplete
 
-O `ocp` usa [Cobra](https://github.com/spf13/cobra), então os scripts de completion
-são gerados pelo próprio binário (não há arquivo `_ocp` para manter à mão):
+`ocp` uses [Cobra](https://github.com/spf13/cobra), so the completion scripts
+are generated by the binary itself (there is no `_ocp` file to maintain by
+hand):
 
 ```bash
 # zsh
@@ -100,8 +104,8 @@ echo 'source <(ocp completion zsh)' >> ~/.zshrc
 echo 'source <(ocp completion bash)' >> ~/.bashrc
 ```
 
-Recarregue o shell (`exec $SHELL`) e o `TAB` passa a sugerir subcomandos **e** os
-perfis existentes, lidos do disco em tempo real:
+Reload the shell (`exec $SHELL`) and `TAB` starts suggesting subcommands **and**
+the existing profiles, read from disk in real time:
 
 ```console
 $ ocp <TAB>
@@ -111,14 +115,16 @@ $ ocp path back<TAB>
 backend  backoffice
 ```
 
-No zsh, se o completion não aparecer, garanta que `compinit` roda no seu `.zshrc`:
+On zsh, if completion does not show up, make sure `compinit` runs in your
+`.zshrc`:
 
 ```bash
 autoload -Uz compinit && compinit
 ```
 
-No bash, o script gerado pelo Cobra depende do pacote **bash-completion** (ele usa
-`_get_comp_words_by_ref`). O macOS não traz esse pacote e ainda vem com bash 3.2:
+On bash, the script generated by Cobra depends on the **bash-completion**
+package (it uses `_get_comp_words_by_ref`). macOS does not ship that package and
+still comes with bash 3.2:
 
 ```bash
 brew install bash-completion@2
@@ -126,238 +132,242 @@ echo '[[ -r "$(brew --prefix)/etc/profile.d/bash_completion.sh" ]] && \
   . "$(brew --prefix)/etc/profile.d/bash_completion.sh"' >> ~/.bashrc
 ```
 
-Na maioria das distribuições Linux o pacote já está instalado.
+On most Linux distributions the package is already installed.
 
-## Comandos
+## Commands
 
-| Comando | O que faz |
+| Command | What it does |
 | --- | --- |
-| `ocp` | Abre o perfil do [vínculo do projeto](#vínculo-de-projeto), ou escolhe um interativamente |
-| `ocp <perfil> [args...]` | Abre o `opencode` com esse perfil, repassando `args` |
-| `ocp --shared <perfil>` | Abre sem isolamento: soma o perfil à config global |
-| `ocp --strict <perfil>` | Abre em [modo estrito](#o-modo-estrito-fechando-a-brecha), ignorando o que vem do `cwd` |
-| `ocp list` | Lista os perfis disponíveis (`*` marca o último usado) |
-| `ocp show <perfil>` | Mostra caminhos, modo de dados, agente padrão e contagens |
-| `ocp doctor` | Diagnostica a instalação e os perfis |
-| `ocp bind [perfil]` | [Amarra](#vínculo-de-projeto) o diretório atual a um perfil (`--rm` desfaz) |
-| `ocp new <perfil>` | Cria a estrutura de um novo perfil |
-| `ocp import <perfil>` | Cria um perfil a partir da config global do OpenCode |
-| `ocp clone <origem> <novo>` | Copia um perfil inteiro, renomeando o agente principal |
-| `ocp mv <antigo> <novo>` | Renomeia um perfil, levando dados e agente junto |
-| `ocp rm <perfil>...` | Apaga perfis inteiros (`-f` pula a confirmação) |
-| `ocp clear <perfil>` | Esvazia as configurações do perfil, mantendo o perfil |
-| `ocp exec <perfil> -- <cmd>` | Roda um comando com o HOME sombra do perfil ([para quê](#skills-instaladas-com-npx-skills)) |
-| `ocp agents <perfil>` | Lista os agentes do perfil com sua `description:` |
-| `ocp skills <perfil>` | Lista as skills do perfil com sua `description:` |
-| `ocp commands <perfil>` | Lista os comandos do perfil com sua `description:` |
-| `ocp plugins <perfil>` | Lista os plugins (`.js`/`.ts`) do perfil |
-| `ocp agents rm <perfil> <nome>...` | Remove agentes do perfil |
-| `ocp skills rm <perfil> <nome>...` | Remove skills do perfil |
-| `ocp commands rm <perfil> <nome>...` | Remove comandos do perfil |
-| `ocp plugins rm <perfil> <nome>...` | Remove plugins do perfil |
-| `ocp current` | Mostra o último perfil usado |
-| `ocp path <perfil>` | Mostra o caminho absoluto do perfil |
-| `ocp completion [bash\|zsh]` | Gera o script de autocomplete |
-| `ocp -h`, `ocp --help`, `ocp help` | Ajuda |
+| `ocp` | Opens the profile from the [project binding](#project-binding), or picks one interactively |
+| `ocp <profile> [args...]` | Opens `opencode` with that profile, passing `args` along |
+| `ocp --shared <profile>` | Opens with no isolation: adds the profile to the global config |
+| `ocp --strict <profile>` | Opens in [strict mode](#strict-mode-closing-the-gap), ignoring what comes from the `cwd` |
+| `ocp list` | Lists the available profiles (`*` marks the last used) |
+| `ocp show <profile>` | Shows paths, data mode, default agent and counts |
+| `ocp doctor` | Diagnoses the installation and the profiles |
+| `ocp bind [profile]` | [Ties](#project-binding) the current directory to a profile (`--rm` undoes it) |
+| `ocp new <profile>` | Creates the structure of a new profile |
+| `ocp import <profile>` | Creates a profile from OpenCode's global config |
+| `ocp clone <source> <new>` | Copies a whole profile, renaming the main agent |
+| `ocp mv <old> <new>` | Renames a profile, carrying data and agent along |
+| `ocp rm <profile>...` | Deletes whole profiles (`-f` skips the confirmation) |
+| `ocp clear <profile>` | Empties the profile's configuration, keeping the profile |
+| `ocp exec <profile> -- <cmd>` | Runs a command with the profile's shadow HOME ([what for](#skills-installed-with-npx-skills)) |
+| `ocp agents <profile>` | Lists the profile's agents with their `description:` |
+| `ocp skills <profile>` | Lists the profile's skills with their `description:` |
+| `ocp commands <profile>` | Lists the profile's commands with their `description:` |
+| `ocp plugins <profile>` | Lists the profile's plugins (`.js`/`.ts`) |
+| `ocp agents rm <profile> <name>...` | Removes agents from the profile |
+| `ocp skills rm <profile> <name>...` | Removes skills from the profile |
+| `ocp commands rm <profile> <name>...` | Removes commands from the profile |
+| `ocp plugins rm <profile> <name>...` | Removes plugins from the profile |
+| `ocp current` | Shows the profile used last |
+| `ocp path <profile>` | Shows the profile's absolute path |
+| `ocp completion [bash\|zsh]` | Generates the autocomplete script |
+| `ocp -h`, `ocp --help`, `ocp help` | Help |
 
-Todo comando de leitura (`list`, `show`, `doctor`, `agents`, `skills`,
-`commands`, `plugins`) aceita `--json`. A saída legível é feita para os olhos e
-muda quando melhora; o JSON é o contrato com scripts e statuslines:
+Every read-only command (`list`, `show`, `doctor`, `agents`, `skills`,
+`commands`, `plugins`) accepts `--json`. The human-readable output is made for
+the eyes and changes whenever it gets better; the JSON is the contract with
+scripts and statuslines:
 
 ```console
 $ ocp show backend --json | jq -r .default_agent
 backend
 
 $ ocp list --json | jq -r '.profiles[] | select(.strict) | .name'
-revisao
+review
 
 $ ocp doctor --json | jq '.errors'
 0
 ```
 
-`ocp rm` e `ocp clear` aceitam `--dry-run`, que lista o que seria apagado sem
-apagar nada — é a forma de conferir em script, onde não há confirmação
-interativa.
+`ocp rm` and `ocp clear` accept `--dry-run`, which lists what would be deleted
+without deleting anything — it is the way to check from a script, where there is
+no interactive confirmation.
 
-Erros vão para o **stderr** com código de saída diferente de zero. Quando o perfil
-não existe, o `ocp` lista os disponíveis como sugestão:
+Errors go to **stderr** with a non-zero exit code. When the profile does not
+exist, `ocp` lists the available ones as a suggestion:
 
 ```console
 $ ocp bakend
-ocp: perfil "bakend" não encontrado em /Users/voce/.config/opencode-profiles
-perfis disponíveis:
+ocp: profile "bakend" not found in /Users/you/.config/opencode-profiles
+available profiles:
   backend
   frontend
 $ echo $?
 1
 ```
 
-### Repassando argumentos ao OpenCode
+### Passing arguments through to OpenCode
 
-Tudo depois do nome do perfil vai direto para o `opencode`, sem o `ocp` interpretar:
+Everything after the profile name goes straight to `opencode`, with `ocp`
+interpreting none of it:
 
 ```bash
-ocp backend run "explique o módulo de billing"
+ocp backend run "explain the billing module"
 ocp backend --model anthropic/claude-opus-5
 ```
 
-### Vínculo de projeto
+### Project binding
 
-O "perfil atual" (`.current`) é um estado global: duas abas em projetos
-diferentes disputam o mesmo registro, e quem abriu por último decide o que o
-`ocp` sem argumentos vai fazer. Um arquivo `.ocp` na raiz do projeto amarra o
-perfil ao **lugar onde se trabalha**, não ao relógio:
+The "current profile" (`.current`) is global state: two tabs in different
+projects fight over the same record, and whoever opened last decides what a bare
+`ocp` is going to do. An `.ocp` file at the project root ties the profile to
+**where you work**, not to the clock:
 
 ```console
-$ cd ~/projetos/api
+$ cd ~/projects/api
 $ ocp bind backend
-/Users/voce/projetos/api vinculado ao perfil "backend" (/Users/voce/projetos/api/.ocp)
+/Users/you/projects/api bound to profile "backend" (/Users/you/projects/api/.ocp)
 
 $ cd src/billing
-$ ocp                      # sem menu, sem ambiguidade
-ocp: perfil "backend" (vínculo em /Users/voce/projetos/api/.ocp)
+$ ocp                      # no menu, no ambiguity
+ocp: profile "backend" (binding in /Users/you/projects/api/.ocp)
 ```
 
-A busca sobe do diretório atual e para na raiz do repositório, então o `.ocp` da
-raiz vale para o projeto inteiro. Versione-o para combinar o perfil com o time,
-ou coloque-o no `.gitignore` para mantê-lo só seu.
+The search walks up from the current directory and stops at the repository root,
+so the `.ocp` at the root applies to the whole project. Commit it to share the
+profile with your team, or add it to `.gitignore` to keep it to yourself.
 
-A ordem completa de escolha, quando o comando não traz um nome:
+The full order of selection, when the command carries no name:
 
-1. o `.ocp` do projeto;
-2. a variável `OCP_PROFILE`;
-3. o menu interativo, com o último perfil usado como padrão.
+1. the project's `.ocp`;
+2. the `OCP_PROFILE` variable;
+3. the interactive menu, with the last used profile as the default.
 
-Um vínculo apontando para um perfil que não existe mais vira erro explícito — no
-launch e no `ocp doctor` — em vez de cair no menu silenciosamente.
+A binding pointing at a profile that no longer exists becomes an explicit error
+— both at launch and in `ocp doctor` — instead of silently falling back to the
+menu.
 
 ### `ocp mv`
 
-Renomear é mais do que mover um diretório: o agente principal, o `default_agent`
-do `opencode.json`, os dados isolados e o registro de perfil atual são todos
-derivados do nome.
+Renaming is more than moving a directory: the main agent, the `default_agent` in
+`opencode.json`, the isolated data and the current-profile record are all
+derived from the name.
 
 ```console
 $ ocp mv backend api
-perfil "backend" renomeado para "api" em /Users/voce/.config/opencode-profiles/api
-  dados isolados movidos para /Users/voce/.config/opencode-profiles/.data/api
+profile "backend" renamed to "api" in /Users/you/.config/opencode-profiles/api
+  isolated data moved to /Users/you/.config/opencode-profiles/.data/api
 ```
 
-Sem ele, a única forma de renomear seria `ocp clone` + `ocp rm` — que duplica os
-dados isolados no caminho, justamente o que não se pode duplicar. O HOME sombra
-antigo é descartado, não movido: ele só tem symlinks e é remontado no próximo
-launch.
+Without it, the only way to rename would be `ocp clone` + `ocp rm` — which
+duplicates the isolated data along the way, exactly what must not be duplicated.
+The old shadow HOME is discarded, not moved: it holds only symlinks and is
+rebuilt on the next launch.
 
-Um `.ocp` que aponte para o nome antigo **não** é atualizado (ele pode estar em
-qualquer lugar do disco); o `ocp` avisa ao abrir.
+An `.ocp` pointing at the old name is **not** updated (it may be anywhere on
+disk); `ocp` warns about it when opening.
 
-### Binário por perfil
+### Per-profile binary
 
-Um arquivo `.ocp-bin` dentro do perfil fixa qual `opencode` executar. É o que
-permite testar um build local em um perfil só, sem trocar o da máquina:
+An `.ocp-bin` file inside the profile pins which `opencode` to run. It is what
+lets you test a local build in a single profile, without swapping the machine's:
 
 ```console
 $ echo ~/code/opencode/bin/opencode > ~/.config/opencode-profiles/lab/.ocp-bin
-$ ocp show lab | grep binário
-binário        /Users/voce/code/opencode/bin/opencode
+$ ocp show lab | grep binary
+binary         /Users/you/code/opencode/bin/opencode
 ```
 
-A ordem é: `.ocp-bin` do perfil, depois `OCP_OPENCODE_BIN`, depois o `opencode`
-do `PATH`. O `ocp doctor` reprova quando o binário fixado sumiu — senão o perfil
-deixaria de abrir sem explicação óbvia.
+The order is: the profile's `.ocp-bin`, then `OCP_OPENCODE_BIN`, then `opencode`
+from the `PATH`. `ocp doctor` fails when the pinned binary is gone — otherwise
+the profile would stop opening with no obvious explanation.
 
 ### `ocp clone`
 
-Clonar copia a árvore inteira do perfil e ainda:
+Cloning copies the profile's whole tree and also:
 
-1. renomeia `agent/<origem>.md` para `agent/<novo>.md`;
-2. atualiza o campo `name:` do frontmatter desse agente;
-3. atualiza `default_agent` no `opencode.json`.
+1. renames `agent/<source>.md` to `agent/<new>.md`;
+2. updates that agent's frontmatter `name:` field;
+3. updates `default_agent` in `opencode.json`.
 
 ```console
 $ ocp clone backend backend-v2
-perfil "backend-v2" clonado de "backend" em /Users/voce/.config/opencode-profiles/backend-v2
+profile "backend-v2" cloned from "backend" in /Users/you/.config/opencode-profiles/backend-v2
 ```
 
-O resto do frontmatter (`description`, `mode`, `tools`…) e as demais chaves do
-`opencode.json` são preservados.
+The rest of the frontmatter (`description`, `mode`, `tools`…) and the other keys
+in `opencode.json` are preserved.
 
-O clone também herda o [modo de dados](#dados-isolados-uma-conta-por-perfil) da
-origem — use `--isolate-data` ou `--share-data` para decidir na hora.
+The clone also inherits the source's [data mode](#isolated-data-one-account-per-profile)
+— use `--isolate-data` or `--share-data` to decide on the spot.
 
 ### `ocp show`
 
-Reúne em uma tela o que está espalhado pelos outros comandos:
+Gathers on one screen what is scattered across the other commands:
 
 ```console
 $ ocp show backend
-perfil         backend  (perfil atual)
-diretório      /Users/voce/.config/opencode-profiles/backend
-HOME sombra    /Users/voce/.config/opencode-profiles/.homes/backend
-dados          compartilhados com o home real (/Users/voce/.local/share)
-modo estrito   desligado (o opencode ainda lê .claude, .agents e .opencode do cwd)
-agente padrão  backend
-agentes        3
+profile        backend  (current profile)
+directory      /Users/you/.config/opencode-profiles/backend
+shadow HOME    /Users/you/.config/opencode-profiles/.homes/backend
+data           shared with the real home (/Users/you/.local/share)
+strict mode    off (opencode still reads .claude, .agents and .opencode from the cwd)
+default agent  backend
+agents         3
 skills         2
-comandos       1
+commands       1
 plugins        1
 ```
 
-Com `--json`, a mesma informação sai estruturada — incluindo `strict`, `bin` e
-as contagens por tipo.
+With `--json`, the same information comes out structured — including `strict`,
+`bin` and the per-kind counts.
 
 ### `ocp doctor`
 
-Verifica o que costuma quebrar sem avisar: o `opencode` fora do `PATH`, um
-`opencode.json` inválido, dados isolados sem credencial, um binário fixado que
-sumiu, um [vínculo de projeto](#vínculo-de-projeto) apontando para um perfil que
-não existe mais, diretórios que sobraram de perfis apagados na mão e o
-[diretório de trabalho](#a-brecha-o-diretório-de-trabalho) furando o isolamento.
+Checks what usually breaks without warning: `opencode` off the `PATH`, an
+invalid `opencode.json`, isolated data with no credentials, a pinned binary that
+is gone, a [project binding](#project-binding) pointing at a profile that no
+longer exists, directories left over from profiles deleted by hand, and the
+[working directory](#the-gap-the-working-directory) poking a hole in the
+isolation.
 
 ```console
 $ ocp doctor
-ambiente:
-  [ok]    opencode em /opt/homebrew/bin/opencode
-  [ok]    2 perfis em /Users/voce/.config/opencode-profiles
-  [ok]    perfil atual: backend
-  [ok]    diretório de trabalho não alcança o home real
+environment:
+  [ok]    opencode at /opt/homebrew/bin/opencode
+  [ok]    2 profiles in /Users/you/.config/opencode-profiles
+  [ok]    current profile: backend
+  [ok]    the working directory does not reach the real home
 
-perfis:
-  [ok]    backend — 3 agentes, 2 skills, 1 comando, 1 plugin; dados compartilhados
-  [aviso] pessoal — 1 agente, 0 skills, 0 comandos, 0 plugins; dados isolados, ainda sem credenciais
-          autentique ao abrir: ocp pessoal
+profiles:
+  [ok]    backend — 3 agents, 2 skills, 1 command, 1 plugin; shared data
+  [warn]  personal — 1 agent, 0 skills, 0 commands, 0 plugins; isolated data, still without credentials
+          authenticate when opening it: ocp personal
 
-diagnóstico: nenhum erro, 1 aviso
+diagnosis: no errors, 1 warning
 ```
 
-Só **erro** reprova (código de saída 1); avisos descrevem situações que podem
-ser intencionais.
+Only **errors** fail (exit code 1); warnings describe situations that may well
+be intentional.
 
-## Estrutura de um perfil
+## The structure of a profile
 
-Os perfis ficam em `$OCP_PROFILES_DIR` (padrão `~/.config/opencode-profiles/`):
+Profiles live in `$OCP_PROFILES_DIR` (default `~/.config/opencode-profiles/`):
 
 ```
 ~/.config/opencode-profiles/
-├── .current                     # último perfil usado (gerenciado pelo ocp)
-├── .homes/                      # HOMEs sombra (só symlinks, gerado pelo ocp)
+├── .current                     # last used profile (managed by ocp)
+├── .homes/                      # shadow HOMEs (only symlinks, generated by ocp)
 │   └── backend/
-├── .data/                       # dados dos perfis com --isolate-data
-│   └── pessoal/
+├── .data/                       # data of the profiles with --isolate-data
+│   └── personal/
 │       └── opencode/
-│           └── auth.json        # a conta desse perfil, só dele
+│           └── auth.json        # this profile's account, and only its own
 ├── backend/
 │   ├── opencode.json
-│   ├── .ocp-data                # (opcional) liga os dados isolados
-│   ├── .ocp-strict              # (opcional) liga o modo estrito
-│   ├── .ocp-bin                 # (opcional) fixa o binário do opencode
+│   ├── .ocp-data                # (optional) turns isolated data on
+│   ├── .ocp-strict              # (optional) turns strict mode on
+│   ├── .ocp-bin                 # (optional) pins the opencode binary
 │   ├── agent/
-│   │   ├── backend.md           # agente principal
-│   │   └── revisor.md
+│   │   ├── backend.md           # main agent
+│   │   └── reviewer.md
 │   ├── skills/
 │   │   ├── deploy/
 │   │   │   └── SKILL.md
-│   │   └── migrar-db/
+│   │   └── migrate-db/
 │   │       └── SKILL.md
 │   ├── command/
 │   │   └── commit.md
@@ -367,12 +377,12 @@ Os perfis ficam em `$OCP_PROFILES_DIR` (padrão `~/.config/opencode-profiles/`):
     └── ...
 ```
 
-O OpenCode lê tanto a forma singular quanto a plural de cada diretório
-(`agent/` e `agents/`, `skill/` e `skills/`, e assim por diante). O `ocp` cria a
-forma acima, mas lista e remove itens das duas — então um perfil importado da sua
-configuração global funciona sem reorganizar nada.
+OpenCode reads both the singular and the plural form of each directory (`agent/`
+and `agents/`, `skill/` and `skills/`, and so on). `ocp` creates the form above,
+but lists and removes items from both — so a profile imported from your global
+configuration works without reorganizing anything.
 
-`ocp new backend` gera:
+`ocp new backend` generates:
 
 ```jsonc
 // backend/opencode.json
@@ -386,101 +396,102 @@ configuração global funciona sem reorganizar nada.
 <!-- backend/agent/backend.md -->
 ---
 name: backend
-description: Agente principal do perfil backend
+description: Main agent of the backend profile
 mode: primary
 ---
 
 # backend
 
-Descreva aqui o comportamento do agente deste perfil: contexto do projeto,
-convenções, ferramentas preferidas e o que ele deve ou não fazer.
+Describe here how this profile's agent should behave: project context,
+conventions, preferred tools, and what it should and should not do.
 ```
 
-Skills seguem o mesmo formato, com o frontmatter no `SKILL.md`:
+Skills follow the same format, with the frontmatter in `SKILL.md`:
 
 ```markdown
 <!-- backend/skills/deploy/SKILL.md -->
 ---
 name: deploy
-description: Publica a aplicação no ambiente de produção
+description: Publishes the application to the production environment
 ---
 
-Passos do deploy...
+Deploy steps...
 ```
 
-As colunas de `ocp agents`/`ocp skills` vêm justamente desse `description:`.
-Arquivos sem frontmatter não quebram a listagem — aparecem como
-`(sem description)`.
+The columns of `ocp agents`/`ocp skills` come from exactly that `description:`.
+Files without frontmatter do not break the listing — they show up as
+`(no description)`.
 
-## Como o isolamento funciona
+## How the isolation works
 
-Este é o coração do `ocp`, e o caminho óbvio **não funciona**.
+This is the heart of `ocp`, and the obvious route **does not work**.
 
-### Por que `OPENCODE_CONFIG_DIR` não basta
+### Why `OPENCODE_CONFIG_DIR` is not enough
 
-`OPENCODE_CONFIG_DIR` *acrescenta* um diretório de configuração — ele não
-substitui o global. Medido no opencode 1.18.5, com a variável apontando para um
-diretório **vazio**:
+`OPENCODE_CONFIG_DIR` *adds* a configuration directory — it does not replace the
+global one. Measured on opencode 1.18.5, with the variable pointing at an
+**empty** directory:
 
 ```console
 $ OPENCODE_CONFIG_DIR=$(mktemp -d) opencode agent list | grep -cE '^\S+ \('
-26        # os 26 agentes globais continuam lá
+26        # the 26 global agents are still there
 ```
 
-Os agentes de `~/.config/opencode`, os de `~/.opencode` e as skills trazidas por
-plugins instalados globalmente continuam todos carregando. `--pure` também não
-resolve: ele desliga plugins externos, mas não os diretórios de configuração.
+The agents in `~/.config/opencode`, those in `~/.opencode` and the skills
+brought in by globally installed plugins all keep loading. `--pure` does not fix
+it either: it turns external plugins off, but not the configuration directories.
 
-O único ponto que move todas essas raízes de uma vez é o **`$HOME`**.
+The only knob that moves all those roots at once is **`$HOME`**.
 
-### O HOME sombra
+### The shadow HOME
 
-Por padrão, o `ocp` monta para cada perfil um `$HOME` sintético em
-`$OCP_PROFILES_DIR/.homes/<perfil>/`. Ele espelha o home real por links
-simbólicos — para que `git`, `ssh`, `gh` e o resto continuem funcionando
-normalmente — mas troca exatamente as três raízes de onde vem o vazamento:
+By default, `ocp` builds a synthetic `$HOME` for each profile in
+`$OCP_PROFILES_DIR/.homes/<profile>/`. It mirrors the real home through symlinks
+— so `git`, `ssh`, `gh` and the rest keep working normally — but swaps exactly
+the roots the leak comes from:
 
 ```
 .homes/backend/
-├── .gitconfig -> ~/.gitconfig          # espelhado
-├── .ssh       -> ~/.ssh                # espelhado
-├── .local     -> ~/.local              # espelhado
-├── .agents    -> <o perfil>/.agents    # TROCADO
+├── .gitconfig -> ~/.gitconfig          # mirrored
+├── .ssh       -> ~/.ssh                # mirrored
+├── .local     -> ~/.local              # mirrored
+├── .agents    -> <the profile>/.agents # SWAPPED
 └── .config/
-    ├── gh     -> ~/.config/gh          # espelhado
-    └── opencode -> <o perfil>          # TROCADO
-                                        # .opencode e .claude: ausentes
+    ├── gh     -> ~/.config/gh          # mirrored
+    └── opencode -> <the profile>       # SWAPPED
+                                        # .opencode and .claude: absent
 ```
 
-Dados, cache e estado continuam apontando para os diretórios reais via
-`XDG_DATA_HOME`, `XDG_CACHE_HOME` e `XDG_STATE_HOME` — ou seja, **autenticação,
-sessões e o banco do OpenCode são compartilhados** entre todos os perfis. Você
-não precisa logar de novo a cada perfil. Quem quiser separar também isso pede
-[dados isolados](#dados-isolados-uma-conta-por-perfil).
+Data, cache and state still point at the real directories through
+`XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_STATE_HOME` — that is,
+**authentication, sessions and the OpenCode database are shared** across every
+profile. You do not have to log in again for each profile. Whoever wants those
+separated too asks for [isolated data](#isolated-data-one-account-per-profile).
 
-O HOME sombra é remontado a cada execução (links novos entram, obsoletos saem),
-então ele nunca fica dessincronizado do seu home real. Ele contém **apenas
-symlinks**: apagá-lo não toca em nada de verdade.
+The shadow HOME is rebuilt on every run (new links come in, stale ones go out),
+so it never drifts out of sync with your real home. It holds **only symlinks**:
+deleting it touches nothing real.
 
-### Dados isolados: uma conta por perfil
+### Isolated data: one account per profile
 
-O padrão é compartilhar: trocar de perfil muda os agentes, as skills e os
-plugins — não a sua conta nem o que você já conversou. Para os casos em que isso
-não basta (uma conta do trabalho e uma pessoal na mesma máquina, por exemplo),
-um perfil pode pedir dados próprios:
+Sharing is the default: switching profiles changes the agents, the skills and
+the plugins — not your account nor what you have already discussed. For the
+cases where that is not enough (a work account and a personal one on the same
+machine, say), a profile can ask for data of its own:
 
 ```bash
-ocp new pessoal --isolate-data      # perfil novo, conta nova
-ocp import trabalho --isolate-data  # importa a config global e herda o login atual
-ocp clone trabalho experimento      # o clone herda o modo da origem
+ocp new personal --isolate-data     # new profile, new account
+ocp import work --isolate-data      # imports the global config and inherits the current login
+ocp clone work experiment           # the clone inherits the source's mode
 ```
 
-O perfil ganha um `XDG_DATA_HOME` só dele em `$OCP_PROFILES_DIR/.data/<perfil>`,
-e com ele credenciais, sessões, histórico e banco separados:
+The profile gets an `XDG_DATA_HOME` of its own in
+`$OCP_PROFILES_DIR/.data/<profile>`, and with it separate credentials, sessions,
+history and database:
 
 ```console
-$ ocp exec pessoal -- opencode auth list
-┌  Credentials ~/.config/opencode-profiles/.data/pessoal/opencode/auth.json
+$ ocp exec personal -- opencode auth list
+┌  Credentials ~/.config/opencode-profiles/.data/personal/opencode/auth.json
 └  0 credentials
 
 $ ocp exec backend -- opencode auth list
@@ -488,299 +499,322 @@ $ ocp exec backend -- opencode auth list
 └  1 credentials
 ```
 
-O que muda em cada modo:
+What changes in each mode:
 
-| | Compartilhado (padrão) | Isolado (`--isolate-data`) |
+| | Shared (default) | Isolated (`--isolate-data`) |
 | --- | --- | --- |
-| Conta / `auth.json` | a mesma de sempre | só do perfil |
-| Sessões e histórico | comuns a todos os perfis | só do perfil |
-| Agentes, skills, plugins | já isolados pelo HOME sombra | idem |
-| Custo | nenhum | novo login, histórico separado e downloads refeitos |
+| Account / `auth.json` | the usual one | the profile's alone |
+| Sessions and history | common to every profile | the profile's alone |
+| Agents, skills, plugins | already isolated by the shadow HOME | same |
+| Cost | none | a new login, a separate history and re-done downloads |
 
-`import` e `clone` copiam as credenciais da origem (só `auth.json` e
-`account.json` — nunca o histórico) para o perfil não nascer deslogado. Nada é
-sobrescrito: um perfil que já tem credencial fica com a dele.
+`import` and `clone` copy the source's credentials (only `auth.json` and
+`account.json` — never the history) so the profile is not born logged out.
+Nothing is overwritten: a profile that already has a credential keeps its own.
 
-Para desligar, apague o arquivo `.ocp-data` de dentro do perfil (ou clone com
-`--share-data`). Os dados continuam em `.data/<perfil>`, esperando. Já o
-`ocp rm` apaga tudo — e avisa disso na confirmação, porque é o único conteúdo
-insubstituível de um perfil:
+To turn it off, delete the `.ocp-data` file inside the profile (or clone with
+`--share-data`). The data stays in `.data/<profile>`, waiting. `ocp rm`, on the
+other hand, deletes all of it — and says so in the confirmation, because it is a
+profile's only irreplaceable content:
 
 ```console
-$ ocp rm pessoal
-o seguinte será apagado:
-  /Users/voce/.config/opencode-profiles/pessoal
-  /Users/voce/.config/opencode-profiles/.data/pessoal  (credenciais, sessões e histórico do perfil)
-apagar? [s/N]:
+$ ocp rm personal
+the following will be deleted:
+  /Users/you/.config/opencode-profiles/personal
+  /Users/you/.config/opencode-profiles/.data/personal  (the profile's credentials, sessions and history)
+delete? [y/N]:
 ```
 
-### O resultado
+### The result
 
 ```console
-$ opencode debug skill | jq length          # instalação global
+$ opencode debug skill | jq length          # global install
 24
 
-$ ocp novo-perfil debug skill | jq length   # perfil isolado
-1                                           # só a skill built-in
+$ ocp new-profile debug skill | jq length   # isolated profile
+1                                           # only the built-in skill
 ```
 
-Um perfil novo não enxerga superpowers, ponytail, as skills do Claude Code, nem
-nada de `~/.opencode`. É exatamente o que você quer para instalar plugins
-diferentes em cada perfil e testá-los sem interferência:
+A new profile does not see superpowers, ponytail, the Claude Code skills, nor
+anything from `~/.opencode`. It is exactly what you want in order to install
+different plugins in each profile and test them without interference:
 
 ```bash
-ocp new teste-plugin-x
-# edite o opencode.json do perfil para instalar só o plugin X
-ocp teste-plugin-x
+ocp new test-plugin-x
+# edit the profile's opencode.json to install only plugin X
+ocp test-plugin-x
 ```
 
-### Skills instaladas com `npx skills`
+### Skills installed with `npx skills`
 
-O [CLI de skills da Vercel](https://github.com/vercel-labs/skills) instala com
-`-g` em `~/.agents/skills/`, e o OpenCode lê essa raiz como
-`~/.agents/**/SKILL.md` — mesmo que você não tenha marcado o opencode como
-agente-alvo na instalação. É a convenção compartilhada entre agentes.
+[Vercel's skills CLI](https://github.com/vercel-labs/skills) installs with `-g`
+into `~/.agents/skills/`, and OpenCode reads that root as
+`~/.agents/**/SKILL.md` — even if you did not mark opencode as a target agent at
+install time. It is the convention shared between agents.
 
-Por isso `.agents` é isolado como as outras três raízes, mas com uma diferença:
-em vez de sumir, ele **aponta para dentro do perfil**. Como o instalador resolve
-o diretório global a partir do `$HOME` (verificado: com `HOME` trocado ele
-responde *"No global skills found"*), rodá-lo sob o HOME sombra instala no
-perfil:
+That is why `.agents` is isolated like the other three roots, but with one
+difference: instead of disappearing, it **points inside the profile**. Since the
+installer resolves the global directory from `$HOME` (verified: with `HOME`
+swapped it answers *"No global skills found"*), running it under the shadow HOME
+installs into the profile:
 
 ```console
 $ ocp exec backend -- npx skills add mattpocock/skills -g -a opencode -s code-review -y
-ocp: npx skills add mattpocock/skills -g ... (HOME do perfil "backend")
+ocp: npx skills add mattpocock/skills -g ... (HOME of profile "backend")
   ✓ code-review (copied)
-    → ~/.agents/skills/code-review          # = <perfil>/.agents/skills/
+    → ~/.agents/skills/code-review          # = <profile>/.agents/skills/
 
 $ ocp backend debug skill | grep location
 "location": ".../.homes/backend/.agents/skills/code-review/SKILL.md"
 
-$ ocp outro-perfil debug skill | grep -c location
-0                                            # nenhum outro perfil enxerga
+$ ocp other-profile debug skill | grep -c location
+0                                            # no other profile sees it
 ```
 
-O diretório de verdade fica em `<perfil>/.agents/`, não no HOME sombra — então
-`ocp clone` leva as skills junto, `ocp rm` as apaga com o perfil, e o HOME
-sombra continua sendo só symlinks descartáveis.
+The real directory lives in `<profile>/.agents/`, not in the shadow HOME — so
+`ocp clone` carries the skills along, `ocp rm` deletes them with the profile,
+and the shadow HOME stays nothing but disposable symlinks.
 
-Duas coisas que o `ocp exec` **não** faz:
+Two things `ocp exec` does **not** do:
 
-- **Não isola só skills.** O HOME sombra vale para o comando inteiro:
-  `ocp exec X -- claude` rodaria o Claude Code com um `~/.claude` vazio. E se
-  você pedir ao `skills` para instalar em agentes como Cursor ou Copilot
-  (`-a cursor`), ele escreve em `~/.cursor/skills` de verdade — essas pastas são
-  espelhadas, porque não têm nada a ver com o OpenCode.
-- **Não entra no `ocp skills`.** O `ocp skills <perfil>` lista `skill/` e
-  `skills/` do perfil; o que vem do `npx skills` fica em `.agents/skills/` e é
-  gerenciado pelo próprio CLI (`ocp exec <perfil> -- npx skills list -g`).
-  `ocp clear` também não mexe nele.
+- **It does not isolate skills alone.** The shadow HOME applies to the whole
+  command: `ocp exec X -- claude` would run Claude Code with an empty
+  `~/.claude`. And if you ask `skills` to install into agents such as Cursor or
+  Copilot (`-a cursor`), it really does write into `~/.cursor/skills` — those
+  folders are mirrored, because they have nothing to do with OpenCode.
+- **It does not feed `ocp skills`.** `ocp skills <profile>` lists the profile's
+  `skill/` and `skills/`; what comes from `npx skills` lives in `.agents/skills/`
+  and is managed by that CLI itself
+  (`ocp exec <profile> -- npx skills list -g`). `ocp clear` does not touch it
+  either.
 
-### A brecha: o diretório de trabalho
+### The gap: the working directory
 
-O HOME sombra fecha tudo que o OpenCode procura a partir do `$HOME`. Mas há um
-segundo caminho de descoberta, **ancorado no diretório de trabalho**: subindo do
-`cwd`, o OpenCode lê `.claude/skills/**/SKILL.md` e `.agents/**/SKILL.md` de cada
-diretório no caminho, mais o `.opencode/` da raiz do projeto. Como esses
-diretórios são achados por caminho relativo, trocar o `$HOME` não os esconde.
+The shadow HOME closes everything OpenCode looks for starting at `$HOME`. But
+there is a second discovery path, **anchored on the working directory**: walking
+up from the `cwd`, OpenCode reads `.claude/skills/**/SKILL.md` and
+`.agents/**/SKILL.md` from every directory along the way, plus the `.opencode/`
+at the project root. Because those directories are found by a relative path,
+swapping `$HOME` does not hide them.
 
-Na prática isso só morde em um caso: **abrir o opencode de dentro do seu home**.
-Aí o home vira "o projeto", e `~/.claude/skills` e `~/.opencode` entram como
-skills de projeto. Medido no opencode 1.18.10:
+In practice it only bites in one case: **opening opencode from inside your
+home**. Then the home becomes "the project", and `~/.claude/skills` and
+`~/.opencode` come in as project skills. Measured on opencode 1.18.10:
 
-| Onde você abre o `ocp` | Skills carregadas |
+| Where you open `ocp` | Skills loaded |
 | --- | --- |
-| Um repositório git | só a built-in — isolamento total |
-| Qualquer lugar fora do home | só a built-in |
-| `~` ou uma pasta dentro do home sem repo git acima | as suas skills globais vazam |
+| A git repository | only the built-in one — full isolation |
+| Anywhere outside the home | only the built-in one |
+| `~`, or a folder inside the home with no git repo above it | your global skills leak in |
 
-A subida para no diretório que contém `.git` — e só nele; um `.opencode/` solto
-não interrompe. Ou seja: **trabalhando dentro de um projeto versionado, não há
-vazamento**. Quando o `ocp` detecta o caso ruim, ele avisa antes de abrir:
+The walk stops at the directory containing `.git` — and only there; a lone
+`.opencode/` does not stop it. In other words: **working inside a versioned
+project, there is no leak**. When `ocp` detects the bad case, it warns before
+opening:
 
 ```console
 $ cd ~ && ocp backend
-ocp: aviso: o diretório atual é o seu home.
-ocp: o opencode vai tratar /Users/você como raiz do projeto e carregar ~/.claude,
-ocp: ~/.agents e ~/.opencode de lá, furando o isolamento do perfil. Abra o ocp
-ocp: de dentro do projeto.
+ocp: warning: the current directory is your home.
+ocp: opencode will treat /Users/you as the project root and load ~/.claude,
+ocp: ~/.agents and ~/.opencode from there,
+ocp: breaking the profile isolation. Open ocp from inside the project.
 ```
 
-Para silenciar: `export OCP_NO_CWD_WARNING=1`. Para **fechar**, use o
-[modo estrito](#o-modo-estrito-fechando-a-brecha).
+To silence it: `export OCP_NO_CWD_WARNING=1`. To **close** it, use
+[strict mode](#strict-mode-closing-the-gap).
 
-### O modo estrito: fechando a brecha
+### Strict mode: closing the gap
 
-`OPENCODE_DISABLE_PROJECT_CONFIG=1` sozinho tira só o `.opencode/`, e por isso
-não bastava. Mas ele tem um par: `OPENCODE_DISABLE_EXTERNAL_SKILLS=1` desliga a
-leitura de `.claude/skills` **e** de `.agents/skills`, venham do `cwd` ou do
-home. Juntas, as duas fecham todos os caminhos ancorados no diretório de
-trabalho.
+`OPENCODE_DISABLE_PROJECT_CONFIG=1` on its own removes only `.opencode/`, which
+is why it was not enough. But it has a companion:
+`OPENCODE_DISABLE_EXTERNAL_SKILLS=1` turns off reading `.claude/skills` **and**
+`.agents/skills`, whether they come from the `cwd` or from the home. Together,
+the two close every path anchored on the working directory.
 
-Um perfil estrito abre com as duas ligadas. Medido no opencode 1.18.10, no pior
-caso — um diretório dentro do home, sem repositório git acima:
+A strict profile opens with both on. Measured on opencode 1.18.10, in the worst
+case — a directory inside the home, with no git repository above it:
 
 ```console
-$ ocp medir debug skill | jq length      # perfil comum
+$ ocp measure debug skill | jq length    # ordinary profile
 37
 
-$ ocp estrito debug skill | jq length    # perfil estrito
-1                                        # só a built-in
+$ ocp strict debug skill | jq length     # strict profile
+1                                        # only the built-in one
 ```
 
-Ligue por perfil, por execução ou para tudo:
+Turn it on per profile, per run, or for everything:
 
 ```bash
-ocp new revisao --strict     # o perfil nasce estrito (marcador .ocp-strict)
-ocp --strict backend         # só desta vez
-export OCP_STRICT=1          # para todos os perfis
+ocp new review --strict      # the profile is born strict (.ocp-strict marker)
+ocp --strict backend         # just this once
+export OCP_STRICT=1          # for every profile
 ```
 
-O modo é ortogonal ao HOME sombra: um fecha o que o OpenCode procura a partir
-do `$HOME`, o outro o que ele procura subindo do `cwd`. Vale inclusive no modo
-`--shared`.
+The mode is orthogonal to the shadow HOME: one closes what OpenCode looks for
+starting at `$HOME`, the other what it looks for walking up from the `cwd`. It
+applies in `--shared` mode too.
 
-**O custo é real**, e é por isso que o modo é opcional:
+**The cost is real**, and that is why the mode is opt-in:
 
-| | Perfil comum | Perfil estrito |
+| | Ordinary profile | Strict profile |
 | --- | --- | --- |
-| `.claude`, `.agents`, `.opencode` do `cwd` | carregam | ignorados |
-| `.opencode/` do projeto (config legítima) | vale | ignorado |
-| Skills do perfil em `.agents/skills` (via `npx skills`) | carregam | **ignoradas** |
-| `agent/`, `skills/`, `command/`, `plugin/` do perfil | carregam | carregam |
+| `.claude`, `.agents`, `.opencode` from the `cwd` | load | ignored |
+| The project's `.opencode/` (legitimate config) | applies | ignored |
+| The profile's skills in `.agents/skills` (via `npx skills`) | load | **ignored** |
+| The profile's `agent/`, `skills/`, `command/`, `plugin/` | load | load |
 
-A terceira linha é a que pega: a chave do OpenCode não distingue a origem, então
-ela desliga junto as skills que o próprio perfil instalou. O `ocp show` e o
-`ocp doctor` avisam quando isso está acontecendo:
+The third row is the one that stings: the OpenCode key does not tell the sources
+apart, so it turns off the skills the profile itself installed along with the
+rest. `ocp show` and `ocp doctor` warn when that is happening:
 
 ```console
 $ ocp doctor
-perfis:
-  [aviso] revisao — 1 agente, 0 skills, 0 comandos, 0 plugins; estrito; dados compartilhados
-          modo estrito ignora 1 skill de .agents/skills
+profiles:
+  [warn]  review — 1 agent, 0 skills, 0 commands, 0 plugins; strict; shared data
+          strict mode ignores 1 skill from .agents/skills
           code-review
-          mova-as para skills/ do perfil, ou desligue o modo estrito
+          move them into the profile's skills/, or turn strict mode off
 ```
 
-Quem usa o modo estrito e quer skills próprias deve mantê-las em
-`<perfil>/skills/`, que continua carregando normalmente.
+Whoever uses strict mode and wants skills of their own should keep them in
+`<profile>/skills/`, which keeps loading normally.
 
-### Voltando ao modo antigo
+### Going back to the old mode
 
-Se você quiser o comportamento de camada — o perfil somado à configuração
-global, sem `HOME` sombra:
+If you want the layering behaviour — the profile added on top of the global
+configuration, with no shadow `HOME`:
 
 ```bash
-ocp --shared backend        # pontual
-export OCP_SHARED_HOME=1    # permanente
+ocp --shared backend        # one-off
+export OCP_SHARED_HOME=1    # permanent
 ```
 
-Nesse modo o `ocp` apenas define `OPENCODE_CONFIG_DIR`, como antes.
+In that mode `ocp` only sets `OPENCODE_CONFIG_DIR`, as it used to.
 
-### Sobre o processo
+### About the process
 
-O `ocp` monta o ambiente e **substitui o próprio processo** pelo `opencode`
-(`syscall.Exec`), então sinais, `stdin`/`stdout` e o código de saída se comportam
-como se você tivesse chamado o `opencode` diretamente — o `ocp` não fica no meio
-do caminho. Se o `exec` falhar, há um fallback via `os/exec` que propaga o código
-de saída.
+`ocp` builds the environment and **replaces its own process** with `opencode`
+(`syscall.Exec`), so signals, `stdin`/`stdout` and the exit code behave as if
+you had called `opencode` directly — `ocp` does not sit in the middle. If the
+`exec` fails, there is a fallback through `os/exec` that propagates the exit
+code.
 
-A configuração por projeto (`opencode.json` ou `.opencode/` na raiz do
-repositório) continua valendo por cima do perfil, nos dois modos — exceto no
-[modo estrito](#o-modo-estrito-fechando-a-brecha), que é justamente o que a
-ignora. A precedência completa está em <https://opencode.ai/docs/config/>.
+Per-project configuration (`opencode.json` or `.opencode/` at the repository
+root) still applies on top of the profile, in both modes — except in
+[strict mode](#strict-mode-closing-the-gap), which is precisely what ignores it.
+The full precedence is at <https://opencode.ai/docs/config/>.
 
-### Identificando a janela
+### Labelling the window
 
-Antes de abrir, o `ocp` põe o nome do perfil na janela — quatro abas abertas
-deixam de ser um enigma. Onde ele escreve importa: o próprio OpenCode gerencia o
-título do terminal enquanto roda, então um título escrito pelo `ocp` seria
-substituído logo em seguida. Por isso o caminho principal é o **nome da janela
-do tmux** (`tmux rename-window`), que é outro canal e sobrevive; fora do tmux, o
-`ocp` escreve o título ANSI como melhor esforço.
+Before opening, `ocp` puts the profile name on the window — four open tabs stop
+being a riddle. Where it writes matters: OpenCode itself manages the terminal
+title while it runs, so a title written by `ocp` would be replaced right
+afterwards. That is why the primary path is the **tmux window name**
+(`tmux rename-window`), which is a different channel and survives; outside tmux,
+`ocp` writes the ANSI title as a best effort.
 
-É tudo opcional e silencioso: qualquer falha é ignorada, porque renomear janela
-nunca pode impedir um perfil de abrir. Para desligar: `--no-rename` ou
+It is all optional and silent: any failure is ignored, because renaming a window
+must never keep a profile from opening. To turn it off: `--no-rename` or
 `export OCP_NO_RENAME=1`.
 
-## Gerenciando o conteúdo de um perfil
+## Managing a profile's content
 
-### Importando a configuração global
+### Importing the global configuration
 
-Para partir do que você já tem, em vez de começar do zero:
+To start from what you already have, instead of starting from scratch:
 
 ```console
 $ ocp import lab
-perfil "lab" importado de /Users/voce/.config/opencode para /Users/voce/.config/opencode-profiles/lab
-ignorado: node_modules
+profile "lab" imported from /Users/you/.config/opencode into /Users/you/.config/opencode-profiles/lab
+skipped: node_modules
 ```
 
-`node_modules` fica de fora porque o OpenCode reinstala as dependências dos
-plugins sozinho — e ela responde por 6,4 MB dos 6,6 MB de um `~/.config/opencode`
-típico. Use `--from <dir>` para importar de outro lugar.
+`node_modules` is left out because OpenCode reinstalls the plugins'
+dependencies by itself — and it accounts for 6.4 MB of the 6.6 MB of a typical
+`~/.config/opencode`. Use `--from <dir>` to import from somewhere else.
 
-### Removendo
+### Removing
 
 ```bash
-ocp agents rm backend revisor          # remove um agente
-ocp skills rm backend deploy migrar    # remove várias skills
+ocp agents rm backend reviewer          # removes one agent
+ocp skills rm backend deploy migrate    # removes several skills
 ocp commands rm backend commit
 ocp plugins rm backend hooks
 
-ocp clear backend                      # esvazia agentes+skills+comandos+plugins
+ocp clear backend                       # empties agents+skills+commands+plugins
 ocp clear backend --only skills,plugins
-ocp rm backend                         # apaga o perfil inteiro
+ocp rm backend                          # deletes the whole profile
 ```
 
-Os nomes casam tanto com o `name:` do frontmatter quanto com o nome do arquivo.
-Se algum nome não existir, **nada é removido** e o `ocp` lista o que há
-disponível. `clear` e `rm` pedem confirmação; `-f` pula. `ocp rm` também apaga o
-HOME sombra do perfil.
+The names match both the frontmatter `name:` and the file name. If any name does
+not exist, **nothing is removed** and `ocp` lists what is available. `clear` and
+`rm` ask for confirmation; `-f` skips it. `ocp rm` also deletes the profile's
+shadow HOME.
 
-O `TAB` completa os nomes dos itens do perfil:
+`TAB` completes the names of the profile's items:
 
 ```console
 $ ocp skills rm backend dep<TAB>
 deploy
 ```
 
-## Variáveis de ambiente
+## Environment variables
 
-| Variável | Padrão | Para que serve |
+| Variable | Default | What it is for |
 | --- | --- | --- |
-| `OCP_PROFILES_DIR` | `~/.config/opencode-profiles` | Onde ficam os perfis (aceita `~`) |
-| `OCP_PROFILE` | — | Perfil a abrir quando não há nome no comando nem [vínculo](#vínculo-de-projeto) |
-| `OCP_OPENCODE_BIN` | `opencode` | Binário a executar (perde para o `.ocp-bin` do perfil) |
-| `OCP_SHARED_HOME` | — | Se definida, desliga o isolamento (igual a `--shared`) |
-| `OCP_STRICT` | — | Se definida, liga o [modo estrito](#o-modo-estrito-fechando-a-brecha) em todos os perfis |
-| `OCP_NO_CWD_WARNING` | — | Se definida, silencia o aviso de [diretório de trabalho](#a-brecha-o-diretório-de-trabalho) |
-| `OCP_NO_RENAME` | — | Se definida, não renomeia a janela (igual a `--no-rename`) |
-| `HOME`, `XDG_CONFIG_HOME` | — | Redefinidas **pelo** `ocp` no modo isolado |
-| `XDG_DATA_HOME` | — | Redefinida **pelo** `ocp` só em perfis com [dados isolados](#dados-isolados-uma-conta-por-perfil) |
-| `OPENCODE_CONFIG_DIR` | — | Definida **pelo** `ocp` apenas no modo `--shared` |
-| `OPENCODE_PROFILE` | — | Definida **pelo** `ocp` com o nome do perfil em execução |
-| `OPENCODE_DISABLE_EXTERNAL_SKILLS`, `OPENCODE_DISABLE_PROJECT_CONFIG` | — | Definidas **pelo** `ocp` no [modo estrito](#o-modo-estrito-fechando-a-brecha) |
+| `OCP_PROFILES_DIR` | `~/.config/opencode-profiles` | Where the profiles live (accepts `~`) |
+| `OCP_PROFILE` | — | Profile to open when the command carries no name and there is no [binding](#project-binding) |
+| `OCP_OPENCODE_BIN` | `opencode` | Binary to run (loses to the profile's `.ocp-bin`) |
+| `OCP_SHARED_HOME` | — | When set, turns isolation off (same as `--shared`) |
+| `OCP_STRICT` | — | When set, turns [strict mode](#strict-mode-closing-the-gap) on for every profile |
+| `OCP_NO_CWD_WARNING` | — | When set, silences the [working directory](#the-gap-the-working-directory) warning |
+| `OCP_NO_RENAME` | — | When set, does not rename the window (same as `--no-rename`) |
+| `HOME`, `XDG_CONFIG_HOME` | — | Redefined **by** `ocp` in isolated mode |
+| `XDG_DATA_HOME` | — | Redefined **by** `ocp` only in profiles with [isolated data](#isolated-data-one-account-per-profile) |
+| `OPENCODE_CONFIG_DIR` | — | Set **by** `ocp` only in `--shared` mode |
+| `OPENCODE_PROFILE` | — | Set **by** `ocp` to the name of the running profile |
+| `OPENCODE_DISABLE_EXTERNAL_SKILLS`, `OPENCODE_DISABLE_PROJECT_CONFIG` | — | Set **by** `ocp` in [strict mode](#strict-mode-closing-the-gap) |
 
-O OpenCode não lê `OPENCODE_PROFILE`: ela existe para que plugins, statusline e
-o prompt do shell saibam em qual perfil estão. Ela é definida nos dois modos.
+OpenCode does not read `OPENCODE_PROFILE`: it exists so that plugins,
+statuslines and the shell prompt know which profile they are in. It is set in
+both modes.
 
-Não confunda as duas: `OCP_PROFILE` é **lida** pelo `ocp` para escolher o perfil;
-`OPENCODE_PROFILE` é **escrita** por ele com o perfil já escolhido.
+Do not confuse the two: `OCP_PROFILE` is **read** by `ocp` to pick the profile;
+`OPENCODE_PROFILE` is **written** by it with the profile already picked.
 
-## Desenvolvimento
+## Development
 
 ```bash
-make help        # lista os alvos
-make build       # compila ./ocp
+make help        # lists the targets
+make build       # builds ./ocp
 make test        # go test ./...
 make lint        # gofmt -l + go vet
-make release     # binários para darwin/linux em amd64/arm64 (dist/)
+make release     # binaries for darwin/linux on amd64/arm64 (dist/)
 ```
 
-O projeto não tem dependências além de `cobra` e `yaml.v3`: a leitura de
-frontmatter, a listagem de diretórios e a substituição de texto são feitas em Go
-puro, sem chamar `grep`, `sed` ou `find`.
+The project has no dependencies beyond `cobra` and `yaml.v3`: reading
+frontmatter, listing directories and substituting text are all done in pure Go,
+without shelling out to `grep`, `sed` or `find`.
 
-## Licença
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution workflow and
+[SECURITY.md](SECURITY.md) for how to report a vulnerability.
 
-MIT — veja [LICENSE](LICENSE).
+## Security
+
+`ocp` handles configuration directories and, for profiles with isolated data,
+OpenCode credentials. Two properties are worth knowing:
+
+- Shadow HOMEs and isolated-data directories are created with `0700`, and
+  `auth.json` keeps the source's permissions (`0600`) when copied.
+- Deleting a profile deletes its isolated data. `ocp rm` spells that out in the
+  confirmation, and `--dry-run` shows it without deleting anything.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+The shipped binary links three third-party libraries, all under permissive
+licenses: [cobra](https://github.com/spf13/cobra) (Apache-2.0),
+[pflag](https://github.com/spf13/pflag) (BSD-3-Clause) and
+[yaml.v3](https://gopkg.in/yaml.v3) (MIT and Apache-2.0). Their license texts
+travel with the source in the Go module cache.

@@ -15,7 +15,7 @@ jobs:
       # Needed to create the GitHub release and upload the artifacts.
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # make release derives the version from `git describe`, which needs
           # the tags.

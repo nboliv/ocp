@@ -30,6 +30,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/nboliv/ocp/internal/xdg"
 )
@@ -95,6 +96,15 @@ func Build(dir, realHome, profileDir string) (*Home, error) {
 	for _, name := range Isolated {
 		isolated[name] = true
 	}
+	// The shadow must not link its own ancestor back into itself: with the
+	// default layout the shadow lives in ~/.config/opencode-profiles/.homes,
+	// and mirroring opencode-profiles inside the shadow makes the shadow
+	// contain itself — an infinite symlink cycle that recurses forever any
+	// watcher or search scanning ~/.config (it took VSCode's renderer down
+	// with OOM).
+	for name := range ancestorSkip(realHome, dir) {
+		isolated[name] = true
+	}
 
 	// Level 1: mirror $HOME, minus the isolated entries. .config and .agents go
 	// into keep because they are built just below — without that, pruning would
@@ -104,13 +114,18 @@ func Build(dir, realHome, profileDir string) (*Home, error) {
 		return nil, err
 	}
 
-	// Level 2: mirror ~/.config, minus opencode (which becomes the profile).
+	// Level 2: mirror ~/.config, minus opencode (which becomes the profile)
+	// and minus the shadow's own ancestor — the note in Level 1 explains why.
 	configDir := filepath.Join(dir, configDirName)
 	if err := os.MkdirAll(configDir, privatePerm); err != nil {
 		return nil, err
 	}
 	realConfig := filepath.Join(realHome, configDirName)
-	if err := mirror(realConfig, configDir, map[string]bool{opencodeDir: true}, nil); err != nil {
+	skip := map[string]bool{opencodeDir: true}
+	for name := range ancestorSkip(realConfig, dir) {
+		skip[name] = true
+	}
+	if err := mirror(realConfig, configDir, skip, nil); err != nil {
 		return nil, err
 	}
 
@@ -146,6 +161,18 @@ func LinkTarget(shadowHome string) string {
 		return ""
 	}
 	return target
+}
+
+// ancestorSkip returns the entry of src that contains the shadow HOME dir
+// itself, so mirror does not link the shadow's own ancestor back into it.
+// With the default layout that entry is ~/.config/opencode-profiles; linking
+// it would make the shadow contain itself, an infinite symlink cycle.
+func ancestorSkip(src, dir string) map[string]bool {
+	rel, err := filepath.Rel(src, dir)
+	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		return nil
+	}
+	return map[string]bool{strings.SplitN(rel, string(filepath.Separator), 2)[0]: true}
 }
 
 // mirror makes sure dst holds a symlink for every entry of src that is not in

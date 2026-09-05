@@ -84,6 +84,7 @@ type diagnostic struct {
 // checkProfiles walks. The rest are independent.
 var diagnostics = []diagnostic{
 	{"environment", checkBin},
+	{"environment", checkOpenCodeVersion},
 	{"environment", checkRoot},
 	{"environment", checkCurrent},
 	{"environment", checkBinding},
@@ -195,6 +196,23 @@ func checkBin(_ *checkCtx, r *report) {
 		return
 	}
 	r.ok("opencode at %s", bin)
+}
+
+func checkOpenCodeVersion(_ *checkCtx, r *report) {
+	bin, err := launch.LookBin()
+	if err != nil {
+		return
+	}
+	version, err := launch.OpenCodeVersion(bin)
+	if err != nil {
+		r.warn("could not determine the opencode version")
+		return
+	}
+	if launch.NewerThanVerified(version) {
+		r.warn("opencode %s newer than the last verified (%s) — isolation behaviour unverified", version, "1.18.5")
+		return
+	}
+	r.ok("opencode %s at %s", version, bin)
 }
 
 // checkRoot validates the profiles root and stores the profiles found in the

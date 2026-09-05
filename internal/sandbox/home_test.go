@@ -223,6 +223,40 @@ func TestBuildRejectsRealHome(t *testing.T) {
 	}
 }
 
+// The shadow lives inside ~/.config/opencode-profiles/.homes; linking
+// opencode-profiles back into the shadow makes the shadow contain itself — an
+// infinite symlink cycle. It crashed VSCode's renderer with OOM whenever
+// ~/.config or the home was watched, because the traversal never ends.
+func TestBuildDoesNotLinkItsOwnAncestor(t *testing.T) {
+	home := fakeHome(t)
+	prof := t.TempDir()
+	dir := filepath.Join(home, ".config", "opencode-profiles", ".homes", "backend")
+
+	h, err := Build(dir, home, prof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(h.ConfigDir, "opencode-profiles")); !os.IsNotExist(err) {
+		t.Fatal(".config/opencode-profiles linked into the shadow: infinite symlink cycle")
+	}
+	// The rest of ~/.config is still mirrored.
+	if _, err := os.Stat(filepath.Join(h.Dir, ".config", "gh", "hosts.yml")); err != nil {
+		t.Errorf(".config/gh not mirrored: %v", err)
+	}
+
+	// A stale cycle link from a build made before this fix must be pruned.
+	stale := filepath.Join(h.ConfigDir, "opencode-profiles")
+	if err := os.Symlink(filepath.Join(home, ".config", "opencode-profiles"), stale); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Build(dir, home, prof); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(stale); !os.IsNotExist(err) {
+		t.Error("the stale ancestor link was not pruned on rebuild")
+	}
+}
+
 func TestEnvKeepsDataDirsShared(t *testing.T) {
 	home := fakeHome(t)
 	prof := t.TempDir()

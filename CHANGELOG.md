@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Preparing the first public release.
 
+### Fixed
+
+- The shadow HOME no longer links its own ancestor (`~/.config/opencode-profiles`)
+  back into itself. The link made the shadow contain itself — an infinite
+  symlink cycle that crashed watchers scanning `~/.config` or the home (VSCode's
+  renderer died with OOM, "window terminated unexpectedly, code 5"). Existing
+  shadows self-heal: the stale link is pruned on the next launch of each profile.
+
 ### Added
 
 - Isolated profiles through a shadow `$HOME`, so a profile sees only its own

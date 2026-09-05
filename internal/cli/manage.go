@@ -145,6 +145,9 @@ func importSource(src string) (string, func(), error) {
 		return src, func() {}, nil
 	}
 	if info, err := os.Stat(src); err == nil && !info.IsDir() {
+		if !strings.HasSuffix(src, ".tar.gz") {
+			return "", func() {}, fmt.Errorf("%s is not a .tar.gz archive", src)
+		}
 		return unpackImport(src)
 	}
 	if strings.HasPrefix(src, "https://") {

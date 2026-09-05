@@ -1,7 +1,14 @@
 package cli
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -56,7 +63,17 @@ func newImportCmd(env *Env) *cobra.Command {
 					return err
 				}
 			}
-			dir, skipped, err := env.Store.Import(name, src)
+			resolved, cleanup, err := importSource(src)
+			if err != nil {
+				return err
+			}
+			defer cleanup()
+			if strings.HasPrefix(src, "gh:") || strings.HasPrefix(src, "https://") || strings.HasSuffix(src, ".tar.gz") {
+				if err := profile.ValidateImportedProfile(resolved); err != nil {
+					return err
+				}
+			}
+			dir, skipped, err := env.Store.Import(name, resolved)
 			if err != nil {
 				return err
 			}
@@ -84,9 +101,137 @@ func newImportCmd(env *Env) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&from, "from", "",
-		"source directory (default: OpenCode's global configuration)")
+		"source directory, .tar.gz, HTTPS URL, or gh:org/repo/path[@ref]")
 	addProfileOptsFlags(cmd, &opts, false)
 	return cmd
+}
+
+func newExportCmd(env *Env) *cobra.Command {
+	var output string
+	var asJSON bool
+	cmd := &cobra.Command{Use: "export <profile>", Short: "Export a profile as a tar.gz archive", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		if output == "" {
+			output = args[0] + ".tar.gz"
+		}
+		f, err := os.Create(output)
+		if err != nil {
+			return err
+		}
+		err = env.Store.Export(args[0], f)
+		cerr := f.Close()
+		if err == nil {
+			err = cerr
+		}
+		if err != nil {
+			return err
+		}
+		info, err := os.Stat(output)
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{"path": output, "bytes": info.Size()})
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "profile %q exported to %s (%d bytes)\n", args[0], output, info.Size())
+		return nil
+	}}
+	cmd.Flags().StringVarP(&output, "output", "o", "", "output archive path")
+	addJSONFlag(cmd, &asJSON)
+	return cmd
+}
+
+func importSource(src string) (string, func(), error) {
+	if info, err := os.Stat(src); err == nil && info.IsDir() {
+		return src, func() {}, nil
+	}
+	if info, err := os.Stat(src); err == nil && !info.IsDir() {
+		return unpackImport(src)
+	}
+	if strings.HasPrefix(src, "https://") {
+		r, err := http.Get(src)
+		if err != nil {
+			return "", func() {}, err
+		}
+		defer r.Body.Close()
+		if r.StatusCode/100 != 2 {
+			return "", func() {}, fmt.Errorf("download failed: %s", r.Status)
+		}
+		b, err := io.ReadAll(r.Body)
+		if err != nil {
+			return "", func() {}, err
+		}
+		return unpackImportReader(bytes.NewReader(b))
+	}
+	if strings.HasPrefix(src, "http://") {
+		return "", func() {}, fmt.Errorf("only HTTPS import URLs are supported")
+	}
+	if strings.HasPrefix(src, "gh:") {
+		return cloneGitSource(strings.TrimPrefix(src, "gh:"))
+	}
+	return "", func() {}, fmt.Errorf("source %q not found", src)
+}
+
+func unpackImport(path string) (string, func(), error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", func() {}, err
+	}
+	defer f.Close()
+	return unpackImportReader(f)
+}
+func unpackImportReader(r io.Reader) (string, func(), error) {
+	dir, err := os.MkdirTemp("", "ocp-import-")
+	if err != nil {
+		return "", func() {}, err
+	}
+	cleanup := func() { os.RemoveAll(dir) }
+	if err = profile.ExtractTarGz(r, dir); err != nil {
+		cleanup()
+		return "", func() {}, err
+	}
+	if err = profile.ValidateImportedProfile(dir); err != nil {
+		cleanup()
+		return "", func() {}, err
+	}
+	return dir, cleanup, nil
+}
+
+func cloneGitSource(spec string) (string, func(), error) {
+	parts := strings.Split(spec, "/")
+	if len(parts) < 2 {
+		return "", func() {}, fmt.Errorf("invalid gh source %q", spec)
+	}
+	ref := ""
+	if i := strings.LastIndex(parts[len(parts)-1], "@"); i > 0 {
+		ref = parts[len(parts)-1][i+1:]
+		parts[len(parts)-1] = parts[len(parts)-1][:i]
+	}
+	path := ""
+	if len(parts) > 2 {
+		path = filepath.Join(parts[2:]...)
+	}
+	root, err := os.MkdirTemp("", "ocp-git-")
+	if err != nil {
+		return "", func() {}, err
+	}
+	cleanup := func() { os.RemoveAll(root) }
+	args := []string{"clone", "--depth", "1"}
+	if ref != "" {
+		args = append(args, "--branch", ref)
+	}
+	args = append(args, "https://github.com/"+parts[0]+"/"+parts[1], root)
+	if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+		cleanup()
+		return "", func() {}, fmt.Errorf("git clone: %w: %s", err, out)
+	}
+	if path != "" {
+		root = filepath.Join(root, path)
+	}
+	if err := profile.ValidateImportedProfile(root); err != nil {
+		cleanup()
+		return "", func() {}, err
+	}
+	return root, cleanup, nil
 }
 
 func newRemoveCmd(env *Env) *cobra.Command {

@@ -147,6 +147,7 @@ Na maioria das distribuições Linux o pacote já está instalado.
 | `ocp clear <perfil>` | Esvazia as configurações do perfil, mantendo o perfil |
 | `ocp exec <perfil> -- <cmd>` | Roda um comando com o HOME sombra do perfil ([para quê](#skills-instaladas-com-npx-skills)) |
 | `ocp activate -- <cmd> [args...]` | Roda um comando com o perfil efetivo do projeto |
+| `ocp install` | Instala o launcher transparente `opencode` |
 | `ocp agents <perfil>` | Lista os agentes do perfil com sua `description:` |
 | `ocp skills <perfil>` | Lista as skills do perfil com sua `description:` |
 | `ocp commands <perfil>` | Lista os comandos do perfil com sua `description:` |

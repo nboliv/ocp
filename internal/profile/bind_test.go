@@ -122,3 +122,30 @@ func TestWriteAndRemoveBinding(t *testing.T) {
 		t.Errorf("second removal = (%q, %v), want (\"\", nil)", again, err)
 	}
 }
+
+func TestFixBindingsLimitsAndPreservesOtherBindings(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "one", BindFile), "backend\n")
+	writeFile(t, filepath.Join(root, "other", BindFile), "frontend\n")
+	writeFile(t, filepath.Join(root, ".hidden", BindFile), "backend\n")
+	writeFile(t, filepath.Join(root, "node_modules", BindFile), "backend\n")
+	deep := filepath.Join(root, "a", "b", "c", "d", "e", "f", "g")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(deep, BindFile), "backend\n")
+
+	fixed, err := FixBindings([]string{root}, "backend", "api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fixed) != 1 {
+		t.Fatalf("fixed = %v, want one binding", fixed)
+	}
+	if got := readFile(t, filepath.Join(root, "one", BindFile)); got != "api\n" {
+		t.Errorf("binding = %q", got)
+	}
+	if got := readFile(t, filepath.Join(root, "other", BindFile)); got != "frontend\n" {
+		t.Errorf("other binding = %q", got)
+	}
+}

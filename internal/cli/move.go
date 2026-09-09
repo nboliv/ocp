@@ -4,10 +4,13 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+
+	"github.com/nboliv/ocp/internal/profile"
 )
 
 func newMoveCmd(env *Env) *cobra.Command {
-	return &cobra.Command{
+	var roots []string
+	cmd := &cobra.Command{
 		Use:     "mv <old> <new>",
 		Aliases: []string{"move", "rename"},
 		Short:   "Rename a profile",
@@ -36,7 +39,19 @@ func newMoveCmd(env *Env) *cobra.Command {
 			if env.Store.DataIsolated(dst) {
 				fmt.Fprintf(out, "  isolated data moved to %s\n", env.Store.DataPath(dst))
 			}
+			if len(roots) > 0 {
+				fixed, err := profile.FixBindings(roots, src, dst)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(out, "updated %d project bindings:\n", len(fixed))
+				for _, path := range fixed {
+					fmt.Fprintf(out, "  %s\n", path)
+				}
+			}
 			return nil
 		},
 	}
+	cmd.Flags().StringSliceVar(&roots, "fix-bindings", nil, "rewrite matching .ocp files under these directories")
+	return cmd
 }

@@ -24,6 +24,8 @@ import (
 // BindFile is the file that ties a directory to a profile.
 const BindFile = ".ocp"
 
+const maxBindingDepth = 6
+
 // EnvSelect picks the profile when there is neither a name on the command line
 // nor a binding in the project. The name mirrors ocx's OCX_PROFILE; it is read
 // by ocp, unlike OPENCODE_PROFILE, which ocp merely exports.
@@ -117,4 +119,78 @@ func RemoveBinding(dir string) (string, error) {
 		return "", fmt.Errorf("could not remove %s: %w", path, err)
 	}
 	return path, nil
+}
+
+// FixBindings rewrites .ocp files containing exactly oldName under roots.
+func FixBindings(roots []string, oldName, newName string) ([]string, error) {
+	var fixed []string
+	for _, root := range roots {
+		root = filepath.Clean(root)
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if path != root && (d.Name() == "node_modules" || strings.HasPrefix(d.Name(), ".")) {
+					return fs.SkipDir
+				}
+				if bindingDepth(path, root) > maxBindingDepth {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if d.Name() != BindFile || bindingDepth(path, root) > maxBindingDepth {
+				return nil
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(string(data)) != oldName {
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			if err := writeBindingAtomic(path, []byte(newName+"\n"), info.Mode().Perm()); err != nil {
+				return err
+			}
+			fixed = append(fixed, path)
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return fixed, nil
+}
+
+func bindingDepth(path, root string) int {
+	rel, _ := filepath.Rel(root, path)
+	if rel == "." {
+		return 0
+	}
+	return len(strings.Split(rel, string(filepath.Separator)))
+}
+
+func writeBindingAtomic(path string, data []byte, mode fs.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".ocp-tmp-")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(mode); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, path)
 }

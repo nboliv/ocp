@@ -11,6 +11,7 @@ jobs:
   release:
     name: build and publish
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       # Needed to create the GitHub release and upload the artifacts.
       contents: write
@@ -26,13 +27,21 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: test
-        run: go test ./...
+      - name: validate
+        run: |
+          out=$(gofmt -l .)
+          test -z "$out"
+          go vet ./...
+          go build -trimpath -buildvcs=false ./...
+          go test -race -shuffle=on -count=2 ./...
         env:
           CGO_ENABLED: "1"
 
       - name: build release artifacts
         run: make release VERSION=${GITHUB_REF_NAME}
+
+      - name: verify release checksums
+        run: sha256sum -c dist/SHA256SUMS
 
       - name: publish
         env:

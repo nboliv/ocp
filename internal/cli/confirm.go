@@ -29,6 +29,7 @@ type destructive struct {
 	// "would be deleted" of --dry-run from the "will be deleted" of the
 	// confirmation.
 	Header func(n int, hypothetical bool) string
+	JSON   any
 }
 
 // confirm shows the targets and says whether the removal should go ahead. It
@@ -38,6 +39,9 @@ func (d destructive) confirm(cmd *cobra.Command) (bool, error) {
 	out := cmd.OutOrStdout()
 
 	if d.DryRun {
+		if d.JSON != nil {
+			return false, writeJSON(out, d.JSON)
+		}
 		fmt.Fprintln(out, d.Header(len(d.Targets), true))
 		d.list(out)
 		fmt.Fprintln(out, "nothing was deleted (--dry-run)")

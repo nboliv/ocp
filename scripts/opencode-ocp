@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+
+if [ "${OCP_DISABLE:-}" = 1 ]; then
+	[ -n "${OCP_OPENCODE_REAL:-}" ] || { printf '%s\n' 'OCP_OPENCODE_REAL is required when OCP_DISABLE=1' >&2; exit 1; }
+	exec "$OCP_OPENCODE_REAL" "$@"
+fi
+
+real=${OCP_OPENCODE_REAL:-}
+if [ -z "$real" ]; then
+	printf '%s\n' 'set OCP_OPENCODE_REAL to the real OpenCode binary' >&2
+	exit 1
+fi
+
+eval "$(ocp activate --shell)"
+exec "$real" "$@"

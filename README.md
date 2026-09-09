@@ -153,6 +153,7 @@ On most Linux distributions the package is already installed.
 | `ocp rm <profile>...` | Deletes whole profiles (`-f` skips the confirmation) |
 | `ocp clear <profile>` | Empties the profile's configuration, keeping the profile |
 | `ocp exec <profile> -- <cmd>` | Runs a command with the profile's shadow HOME ([what for](#skills-installed-with-npx-skills)) |
+| `ocp activate -- <cmd> [args...]` | Runs a command with the effective project profile |
 | `ocp agents <profile>` | Lists the profile's agents with their `description:` |
 | `ocp skills <profile>` | Lists the profile's skills with their `description:` |
 | `ocp commands <profile>` | Lists the profile's commands with their `description:` |

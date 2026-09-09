@@ -57,6 +57,7 @@ func NewRootCmd(env *Env) *cobra.Command {
 	}
 
 	cmd.AddCommand(
+		newActivateCmd(env),
 		newListCmd(env),
 		newNewCmd(env),
 		newImportCmd(env),

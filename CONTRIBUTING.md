@@ -43,6 +43,10 @@ CI additionally checks module consistency, runs `staticcheck` and
 `govulncheck`, enforces at least 70% test coverage, builds on Linux and macOS,
 and cross-compiles for `darwin/linux` on `amd64/arm64` (`make release`).
 
+Required CI checks must be enabled in GitHub branch protection for `master`.
+The repository should require the Linux and macOS test jobs, `staticcheck`,
+`govulncheck`, module consistency, and cross-build checks before merging.
+
 ## Conventions
 
 - **Tests come with the change.** Every package has tests next to the code;

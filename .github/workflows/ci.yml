@@ -20,9 +20,9 @@ jobs:
     env:
       CGO_ENABLED: "0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4.2.2
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@v7.0.0
         with:
           go-version-file: go.mod
           cache: true
@@ -59,7 +59,7 @@ jobs:
 
       - name: upload coverage
         if: matrix.os == 'ubuntu-latest'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v4.6.2
         with:
           name: coverage
           path: coverage.out
@@ -72,6 +72,7 @@ jobs:
           export OCP_PROFILES_DIR="$(mktemp -d)/profiles"
           ./ocp list
           ./ocp new backend
+          if ./ocp new backend; then exit 1; fi
           ./ocp clone backend backend-v2
           ./ocp list
           ./ocp agents backend-v2
@@ -91,11 +92,15 @@ jobs:
           ./ocp agents lab | grep -q imported
           test ! -e "$OCP_PROFILES_DIR/lab/node_modules"
 
+          # invalid input must fail without escaping the profile root
+          if ./ocp agents missing; then exit 1; fi
+          test "$(find "$OCP_PROFILES_DIR" -type f -o -type l | wc -l)" -gt 0
+
           # removals
           ./ocp agents rm lab imported
           ./ocp clear backend-v2 -f
           ./ocp rm lab backend-v2 -f
-          ./ocp list | grep -qv backend-v2
+          ! ./ocp list | grep -q backend-v2
 
   cross-build:
     name: cross-build

@@ -114,6 +114,47 @@ func TestDoctorWithoutTheBinary(t *testing.T) {
 	}
 }
 
+func TestDoctorChecksOpenCodeVersion(t *testing.T) {
+	fakeDataHome(t)
+	h := newHarness(t)
+	h.mustRun("new", "backend")
+	bin := filepath.Join(t.TempDir(), "opencode")
+	writeExecutable(t, bin, "#!/bin/sh\nprintf 'opencode 2.0.0\\n'\n")
+	t.Setenv(launch.EnvBin, bin)
+
+	out, err := h.run("doctor", "--json")
+	if err != nil {
+		t.Fatalf("doctor failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, `"level": "warn"`) || !strings.Contains(out, "newer than the last verified") {
+		t.Errorf("doctor = %q", out)
+	}
+}
+
+func TestDoctorWarnsWhenOpenCodeVersionCannotBeDetermined(t *testing.T) {
+	fakeDataHome(t)
+	h := newHarness(t)
+	h.mustRun("new", "backend")
+	bin := filepath.Join(t.TempDir(), "opencode")
+	writeExecutable(t, bin, "#!/bin/sh\nexit 1\n")
+	t.Setenv(launch.EnvBin, bin)
+
+	out, err := h.run("doctor", "--json")
+	if err != nil {
+		t.Fatalf("doctor failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "could not determine the opencode version") {
+		t.Errorf("doctor = %q", out)
+	}
+}
+
+func writeExecutable(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDoctorDetectsInvalidJSON(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)

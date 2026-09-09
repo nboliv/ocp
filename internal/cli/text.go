@@ -61,14 +61,6 @@ func describe(err error) error {
 		msg, t.plural, strings.Join(missing.Available, "\n  "))
 }
 
-// capitalize raises the first letter, for when a sentence starts with a label.
-func capitalize(s string) string {
-	if s == "" {
-		return s
-	}
-	return strings.ToUpper(s[:1]) + s[1:]
-}
-
 func pluralize(n int, singular, plural string) string {
 	if n == 1 {
 		return singular

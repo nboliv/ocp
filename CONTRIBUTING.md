@@ -34,11 +34,14 @@ Run what CI runs:
 
 ```bash
 make lint
-go test -race ./...
+go test -race -shuffle=on -count=2 ./...
+go build -trimpath -buildvcs=false ./...
+go mod tidy
 ```
 
-CI additionally builds on Linux and macOS and cross-compiles for
-`darwin/linux` on `amd64/arm64` (`make release`).
+CI additionally checks module consistency, runs `staticcheck` and
+`govulncheck`, enforces at least 70% test coverage, builds on Linux and macOS,
+and cross-compiles for `darwin/linux` on `amd64/arm64` (`make release`).
 
 ## Conventions
 

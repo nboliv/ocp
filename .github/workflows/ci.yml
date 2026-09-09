@@ -24,7 +24,7 @@ jobs:
 
       - uses: actions/setup-go@v7.0.0
         with:
-          go-version-file: go.mod
+          go-version: '1.26.x'
           cache: true
 
       - name: gofmt
@@ -126,12 +126,12 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: '1.26.x'
           cache: true
 
       - name: scan for known vulnerabilities
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          GOTOOLCHAIN=auto go install golang.org/x/vuln/cmd/govulncheck@latest
           "$(go env GOPATH)/bin/govulncheck" ./...
 
   staticcheck:

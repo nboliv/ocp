@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"os/exec"
+	"strconv"
 
 	"github.com/spf13/cobra"
 
@@ -10,12 +13,19 @@ import (
 )
 
 func newActivateCmd(env *Env) *cobra.Command {
-	return &cobra.Command{
+	var asJSON, asShell bool
+	cmd := &cobra.Command{
 		Use:                "activate [--] <command> [args...]",
 		Short:              "Run a command with the effective profile",
 		Args:               cobra.MinimumNArgs(1),
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if asJSON || asShell {
+				if len(args) != 0 {
+					return fmt.Errorf("--json and --shell cannot be used with a command")
+				}
+				return writeActivation(cmd.OutOrStdout(), env, asJSON, asShell)
+			}
 			if len(args) == 0 {
 				return fmt.Errorf("give the command to run")
 			}
@@ -48,4 +58,67 @@ func newActivateCmd(env *Env) *cobra.Command {
 			return env.Launcher.Launch(bin, args[1:], envVars)
 		},
 	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output, for scripts")
+	cmd.Flags().BoolVar(&asShell, "shell", false, "print shell exports")
+	return cmd
+}
+
+type activation struct {
+	Profile string `json:"profile"`
+	Config  string `json:"config_dir"`
+	Home    string `json:"home,omitempty"`
+	Strict  bool   `json:"strict"`
+	Shared  bool   `json:"shared"`
+}
+
+func resolveActivation(env *Env) (activation, []string, error) {
+	sel, err := env.Store.Select(env.Cwd())
+	if err != nil {
+		return activation{}, nil, err
+	}
+	if sel.Name == "" {
+		return activation{}, nil, fmt.Errorf("no active profile; bind one with: ocp bind <profile>")
+	}
+	dir, err := env.Store.Resolve(sel.Name)
+	if err != nil {
+		return activation{}, nil, err
+	}
+	opts := launch.OptionsFromEnv()
+	vars, err := launch.Environ(env.Store, sel.Name, dir, env.RealHome(), opts)
+	if err != nil {
+		return activation{}, nil, err
+	}
+	a := activation{Profile: sel.Name, Config: dir, Strict: opts.StrictFor(env.Store, sel.Name), Shared: opts.Shared}
+	for _, v := range vars {
+		if len(v) > 5 && v[:5] == "HOME=" {
+			a.Home = v[5:]
+		}
+	}
+	return a, vars, nil
+}
+
+func writeActivation(w io.Writer, env *Env, asJSON, asShell bool) error {
+	a, vars, err := resolveActivation(env)
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return json.NewEncoder(w).Encode(a)
+	}
+	for _, v := range vars {
+		key, value, ok := splitEnv(v)
+		if ok {
+			fmt.Fprintf(w, "export %s=%s\n", key, strconv.Quote(value))
+		}
+	}
+	return nil
+}
+
+func splitEnv(v string) (string, string, bool) {
+	for i := 0; i < len(v); i++ {
+		if v[i] == '=' {
+			return v[:i], v[i+1:], true
+		}
+	}
+	return "", "", false
 }

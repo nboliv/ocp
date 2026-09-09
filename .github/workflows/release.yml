@@ -16,13 +16,13 @@ jobs:
       # Needed to create the GitHub release and upload the artifacts.
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4.2.2
         with:
           # make release derives the version from `git describe`, which needs
           # the tags.
           fetch-depth: 0
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@v7.0.0
         with:
           go-version-file: go.mod
           cache: true
@@ -42,6 +42,14 @@ jobs:
 
       - name: verify release checksums
         run: sha256sum -c dist/SHA256SUMS
+
+      - name: verify release provenance
+        run: |
+          test "$(git rev-parse "refs/tags/${GITHUB_REF_NAME}^{}")" = "$(git rev-parse HEAD)"
+          for archive in dist/*.tar.gz; do
+            tar -tzf "$archive" | grep -qx LICENSE
+            tar -tzf "$archive" | grep -qx README.md
+          done
 
       - name: publish
         env:

@@ -21,6 +21,50 @@ func interactive(in io.Reader, out io.Writer) bool {
 	return term.IsTerminalReader(in) && term.IsTerminal(out)
 }
 
+// profileOption is one row of the picker, built from the domain before any huh
+// type exists. Keeping it primitive is what lets the labels be tested without a
+// terminal — and what keeps *profile.Store out of huh's callbacks.
+type profileOption struct {
+	name     string
+	current  bool
+	strict   bool
+	isolated bool
+}
+
+// optionsFromStore reads the list once and turns it into the picker's data.
+func optionsFromStore(store *profile.Store, names []string, current string) []profileOption {
+	opts := make([]profileOption, 0, len(names))
+	for _, n := range names {
+		opts = append(opts, profileOption{
+			name:     n,
+			current:  n == current,
+			strict:   store.Strict(n),
+			isolated: store.DataIsolated(n),
+		})
+	}
+	return opts
+}
+
+// label renders the option: the name, a marker for the current profile, and the
+// modes in parentheses.
+func (o profileOption) label() string {
+	label := o.name
+	if o.current {
+		label += " * current"
+	}
+	var marks []string
+	if o.strict {
+		marks = append(marks, "strict")
+	}
+	if o.isolated {
+		marks = append(marks, "isolated")
+	}
+	if len(marks) > 0 {
+		label += " (" + strings.Join(marks, ", ") + ")"
+	}
+	return label
+}
+
 func pickProfilePrompt(store *profile.Store, in io.Reader, out io.Writer) (string, error) {
 	names, err := store.List()
 	if err != nil {
@@ -30,19 +74,9 @@ func pickProfilePrompt(store *profile.Store, in io.Reader, out io.Writer) (strin
 		return "", fmt.Errorf("no profiles in %s — create one with: ocp new <profile>", store.Root)
 	}
 	current, _ := store.Current()
-	options := make([]huh.Option[string], len(names))
-	for i, name := range names {
-		label := name
-		if name == current {
-			label += " * current"
-		}
-		if store.Strict(name) {
-			label += " strict"
-		}
-		if store.DataIsolated(name) {
-			label += " isolated"
-		}
-		options[i] = huh.NewOption(label, name)
+	options := make([]huh.Option[string], 0, len(names))
+	for _, o := range optionsFromStore(store, names, current) {
+		options = append(options, huh.NewOption(o.label(), o.name).Selected(o.current))
 	}
 	var selected string
 	form := huh.NewForm(huh.NewGroup(
@@ -51,7 +85,7 @@ func pickProfilePrompt(store *profile.Store, in io.Reader, out io.Writer) (strin
 			Options(options...).
 			Height(10).
 			Value(&selected),
-	)).WithInput(in).WithOutput(out)
+	)).WithInput(in).WithOutput(out).WithTheme(ocpTheme)
 	if err := form.Run(); err != nil {
 		return "", err
 	}
@@ -66,7 +100,7 @@ func askYesNoPrompt(in io.Reader, out io.Writer, question string) (bool, error) 
 			Affirmative("Yes").
 			Negative("No").
 			Value(&yes),
-	)).WithInput(in).WithOutput(out)
+	)).WithInput(in).WithOutput(out).WithTheme(ocpTheme)
 	if err := form.Run(); err != nil {
 		return false, err
 	}
@@ -121,7 +155,7 @@ func askCreateForm(in io.Reader, out io.Writer, a createAnswers, askSource bool)
 			Value(&a.strict),
 	)
 
-	form := huh.NewForm(huh.NewGroup(fields...)).WithInput(in).WithOutput(out)
+	form := huh.NewForm(huh.NewGroup(fields...)).WithInput(in).WithOutput(out).WithTheme(ocpTheme)
 	if err := form.Run(); err != nil {
 		return createAnswers{}, err
 	}

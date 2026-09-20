@@ -149,6 +149,32 @@ func TestNewDuplicateFails(t *testing.T) {
 	}
 }
 
+func TestProfileOptionLabels(t *testing.T) {
+	h := newHarness(t)
+	h.mustRun("new", "backend")
+	h.mustRun("new", "isolated", "--isolate-data")
+	h.mustRun("new", "stricter", "--strict")
+
+	names, err := h.store.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := optionsFromStore(h.store, names, "isolated")
+
+	labels := make([]string, len(opts))
+	for i, o := range opts {
+		labels[i] = o.label()
+	}
+	want := []string{
+		"backend",
+		"isolated * current (isolated)",
+		"stricter (strict)",
+	}
+	if strings.Join(labels, "|") != strings.Join(want, "|") {
+		t.Errorf("labels = %v, want %v", labels, want)
+	}
+}
+
 func TestCreateCommandsNeedArgumentsWithoutTerminal(t *testing.T) {
 	h := newHarness(t)
 

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -188,6 +187,9 @@ func selectProfile(cmd *cobra.Command, env *Env) (string, error) {
 
 // pickProfile shows a numbered menu and returns the chosen profile.
 func pickProfile(store *profile.Store, in io.Reader, out io.Writer) (string, error) {
+	if interactive(in, out) {
+		return pickProfilePrompt(store, in, out)
+	}
 	names, err := store.List()
 	if err != nil {
 		return "", err
@@ -211,11 +213,11 @@ func pickProfile(store *profile.Store, in io.Reader, out io.Writer) (string, err
 		fmt.Fprintf(out, "\nChoose [1-%d]: ", len(names))
 	}
 
-	line, err := bufio.NewReader(in).ReadString('\n')
+	line, err := io.ReadAll(in)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return "", err
 	}
-	choice := strings.TrimSpace(line)
+	choice := strings.TrimSpace(string(line))
 
 	if choice == "" {
 		if current != "" && store.Exists(current) {

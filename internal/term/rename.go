@@ -39,7 +39,7 @@ func RenameWindow(w io.Writer, name string, enabled bool) {
 		_ = exec.Command("tmux", "rename-window", name).Run()
 		return
 	}
-	if !isTerminal(w) {
+	if !IsTerminal(w) {
 		// Outside a terminal the escape sequence would become garbage in the
 		// output of whoever consumes ocp's stdout.
 		return
@@ -48,12 +48,20 @@ func RenameWindow(w io.Writer, name string, enabled bool) {
 	fmt.Fprintf(w, "\033]2;%s\007", name)
 }
 
-// isTerminal reports whether w is a real terminal.
-func isTerminal(w io.Writer) bool {
+// IsTerminal reports whether w is a real terminal.
+func IsTerminal(w io.Writer) bool {
 	f, ok := w.(*os.File)
-	if !ok {
-		return false
-	}
+	return ok && isCharDevice(f)
+}
+
+// IsTerminalReader reports whether r is a real terminal. It is the input
+// counterpart of IsTerminal: an interactive prompt needs both ends to be one.
+func IsTerminalReader(r io.Reader) bool {
+	f, ok := r.(*os.File)
+	return ok && isCharDevice(f)
+}
+
+func isCharDevice(f *os.File) bool {
 	info, err := f.Stat()
 	if err != nil {
 		return false

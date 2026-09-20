@@ -9,11 +9,8 @@ package cli
 // born with it ready.
 
 import (
-	"bufio"
-	"errors"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -78,14 +75,8 @@ func addDestructiveFlags(cmd *cobra.Command, force, dryRun *bool) {
 
 // askYesNo asks a yes/no question. Anything other than "y"/"yes" counts as no.
 func askYesNo(in io.Reader, out io.Writer, question string) (bool, error) {
-	fmt.Fprintf(out, "%s [y/N]: ", question)
-	line, err := bufio.NewReader(in).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return false, err
+	if interactive(in, out) {
+		return askYesNoPrompt(in, out, question)
 	}
-	switch strings.ToLower(strings.TrimSpace(line)) {
-	case "y", "yes":
-		return true, nil
-	}
-	return false, nil
+	return askYesNoFallback(in, out, question)
 }

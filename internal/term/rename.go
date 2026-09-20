@@ -51,9 +51,17 @@ func RenameWindow(w io.Writer, name string, enabled bool) {
 // IsTerminal reports whether w is a real terminal.
 func IsTerminal(w io.Writer) bool {
 	f, ok := w.(*os.File)
-	if !ok {
-		return false
-	}
+	return ok && isCharDevice(f)
+}
+
+// IsTerminalReader reports whether r is a real terminal. It is the input
+// counterpart of IsTerminal: an interactive prompt needs both ends to be one.
+func IsTerminalReader(r io.Reader) bool {
+	f, ok := r.(*os.File)
+	return ok && isCharDevice(f)
+}
+
+func isCharDevice(f *os.File) bool {
 	info, err := f.Stat()
 	if err != nil {
 		return false

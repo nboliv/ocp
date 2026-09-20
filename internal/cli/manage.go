@@ -16,19 +16,38 @@ func newImportCmd(env *Env) *cobra.Command {
 	)
 
 	cmd := &cobra.Command{
-		Use:   "import <profile>",
+		Use:   "import [profile]",
 		Short: "Create a profile from OpenCode's global configuration",
 		Long: "Copies OpenCode's global configuration (~/.config/opencode, or the\n" +
 			"directory given by --from) into a new profile.\n\n" +
 			"node_modules and .git are skipped: OpenCode reinstalls the plugins'\n" +
 			"dependencies by itself, and copying them costs several MB per profile.\n\n" +
 			"With --isolate-data the profile also gets credentials, sessions and a\n" +
-			"history of its own, inheriting the login already in the real home.",
-		Args:              cobra.ExactArgs(1),
+			"history of its own, inheriting the login already in the real home.\n\n" +
+			"With no profile and a terminal, it asks the name, the source and the\n" +
+			"options.",
+		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := opts.validate(); err != nil {
 				return err
+			}
+			name := first(args)
+			if name == "" {
+				if !interactive(cmd.InOrStdin(), cmd.OutOrStdout()) {
+					return fmt.Errorf("give the profile name — e.g.: ocp import backend")
+				}
+				defFrom := from
+				if defFrom == "" {
+					defFrom, _ = profile.DefaultConfigDir()
+				}
+				a, err := askCreateForm(cmd.InOrStdin(), cmd.OutOrStdout(),
+					createAnswers{source: defFrom, isolate: opts.isolateData, strict: opts.strict}, true)
+				if err != nil {
+					return err
+				}
+				name, from = a.name, a.source
+				opts.isolateData, opts.strict = a.isolate, a.strict
 			}
 			src := from
 			if src == "" {
@@ -37,12 +56,12 @@ func newImportCmd(env *Env) *cobra.Command {
 					return err
 				}
 			}
-			dir, skipped, err := env.Store.Import(args[0], src)
+			dir, skipped, err := env.Store.Import(name, src)
 			if err != nil {
 				return err
 			}
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "profile %q imported from %s into %s\n", args[0], src, dir)
+			fmt.Fprintf(out, "profile %q imported from %s into %s\n", name, src, dir)
 			if len(skipped) > 0 {
 				fmt.Fprintf(out, "skipped: %s\n", strings.Join(skipped, ", "))
 			}
@@ -54,13 +73,13 @@ func newImportCmd(env *Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			lines, err := opts.apply(env.Store, args[0], srcData)
+			lines, err := opts.apply(env.Store, name, srcData)
 			if err != nil {
 				return err
 			}
 			printLines(out, "", lines)
 
-			fmt.Fprintf(out, "\nopen it with: ocp %s\n", args[0])
+			fmt.Fprintf(out, "\nopen it with: ocp %s\n", name)
 			return nil
 		},
 	}

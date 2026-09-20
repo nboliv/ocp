@@ -149,6 +149,29 @@ func TestNewDuplicateFails(t *testing.T) {
 	}
 }
 
+func TestCreateCommandsNeedArgumentsWithoutTerminal(t *testing.T) {
+	h := newHarness(t)
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"new"}, "give the profile name"},
+		{[]string{"import"}, "give the profile name"},
+		{[]string{"clone"}, "give the source and the name"},
+		{[]string{"clone", "backend"}, "give the source and the name"},
+	} {
+		_, err := h.run(tc.args...)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("ocp %v: error = %v, want %q", tc.args, err, tc.want)
+		}
+	}
+
+	if names, _ := h.store.List(); len(names) != 0 {
+		t.Errorf("a missing argument should create nothing, got %v", names)
+	}
+}
+
 func TestListingCommandsOnEmptyProfile(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")

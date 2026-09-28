@@ -3,6 +3,7 @@ PKG         := ./cmd/ocp
 VERSION     ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 PREFIX      ?= $(HOME)/.local/bin
 DIST        := dist
+FUZZTIME    ?= 20s
 
 # CGO off: static binaries and cross-compilation with no C toolchain.
 export CGO_ENABLED := 0
@@ -11,7 +12,7 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 
 PLATFORMS := darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 
-.PHONY: all build install uninstall test vet fmt lint clean release help
+.PHONY: all build install uninstall test vet fmt lint fuzz clean release help
 
 all: build ## Build the binary (default)
 
@@ -43,6 +44,11 @@ lint: ## Check formatting and run go vet
 	@out=$$(gofmt -l .); \
 	if [ -n "$$out" ]; then echo "gofmt pending in:"; echo "$$out"; exit 1; fi
 	go vet ./...
+
+fuzz: ## Fuzz the isolation guard and the frontmatter parser (short, CI-shaped)
+	go test -run=^$$ -fuzz=FuzzValidateName        -fuzztime=$(FUZZTIME) ./internal/profile
+	go test -run=^$$ -fuzz=FuzzParseFrontmatter    -fuzztime=$(FUZZTIME) ./internal/profile
+	go test -run=^$$ -fuzz=FuzzSetFrontmatterField -fuzztime=$(FUZZTIME) ./internal/profile
 
 release: ## Build for darwin/linux on amd64/arm64 into dist/, with checksums
 	@rm -rf $(DIST)

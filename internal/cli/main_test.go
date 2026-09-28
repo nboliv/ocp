@@ -68,6 +68,9 @@ func newHarness(t *testing.T) *harness {
 		launch.EnvStrict,
 		term.EnvNoRename,
 		launch.EnvNoCwdWarning,
+		"OPENCODE_DISABLE_EXTERNAL_SKILLS",
+		"OPENCODE_DISABLE_PROJECT_CONFIG",
+		"OPENCODE_CLI_CONFIG_CONTENT",
 		"TMUX",
 	} {
 		t.Setenv(key, "")
@@ -149,6 +152,13 @@ func TestNewDuplicateFails(t *testing.T) {
 	}
 }
 
+func TestNewRejectsInvalidEngine(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.run("new", "backend", "--engine", "v3"); err == nil {
+		t.Fatal("new accepted an unsupported engine")
+	}
+}
+
 func TestProfileOptionLabels(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
@@ -166,9 +176,9 @@ func TestProfileOptionLabels(t *testing.T) {
 		labels[i] = o.label()
 	}
 	want := []string{
-		"backend",
-		"isolated * current (isolated)",
-		"stricter (strict)",
+		"backend (v1)",
+		"isolated * current (v1, isolated)",
+		"stricter (v1, strict)",
 	}
 	if strings.Join(labels, "|") != strings.Join(want, "|") {
 		t.Errorf("labels = %v, want %v", labels, want)

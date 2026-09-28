@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/nboliv/ocp/internal/profile"
 	"github.com/nboliv/ocp/internal/sandbox"
@@ -33,6 +34,9 @@ type Options struct {
 	// configuration OpenCode would find walking up from the cwd. It adds to the
 	// profile marker, never replaces it.
 	Strict bool
+	// WindowTitle disables V2's own title updates when ocp is assigning a
+	// profile title before launch.
+	WindowTitle bool
 }
 
 // OptionsFromEnv returns the options enabled by environment variable, which the
@@ -54,8 +58,8 @@ func (o Options) StrictFor(store *profile.Store, name string) bool {
 //
 // In isolated mode (the default) it builds a shadow HOME: only the profile is
 // seen as OpenCode configuration, and global agents/skills/plugins are left
-// out. In shared mode it only sets OPENCODE_CONFIG_DIR, which adds the profile
-// to the global configuration instead of replacing it.
+// out. In shared mode it adds OPENCODE_CONFIG_DIR instead of replacing global
+// config. V2 also gets a private service-state root in either mode.
 func Environ(store *profile.Store, name, profileDir, realHome string, opts Options) ([]string, error) {
 	// OPENCODE_PROFILE changes nothing in OpenCode: it is there so the profile
 	// can identify itself in plugins, statuslines and the shell prompt.
@@ -65,7 +69,7 @@ func Environ(store *profile.Store, name, profileDir, realHome string, opts Optio
 	// looks for starting at $HOME, the other what it looks for walking up from
 	// the cwd. That is why it applies in both modes.
 	if opts.StrictFor(store, name) {
-		for _, v := range profile.StrictEnv {
+		for _, v := range profile.StrictEnvFor(store.Engine(name)) {
 			base = xdg.Set(base, v.Key, v.Value)
 		}
 	}
@@ -86,6 +90,9 @@ func Environ(store *profile.Store, name, profileDir, realHome string, opts Optio
 		if dataHome != "" {
 			base = xdg.Set(base, xdg.DataHome, dataHome)
 		}
+		if err := configureV2(store, name, &base, opts.WindowTitle); err != nil {
+			return nil, err
+		}
 		return base, nil
 	}
 
@@ -99,7 +106,26 @@ func Environ(store *profile.Store, name, profileDir, realHome string, opts Optio
 	// OPENCODE_CONFIG_DIR is left out on purpose: inside the sandbox the
 	// profile already *is* ~/.config/opencode, and setting it again would make
 	// OpenCode load the same directory twice.
-	return home.Env(base, realHome, dataHome), nil
+	base = home.Env(base, realHome, dataHome)
+	if err := configureV2(store, name, &base, opts.WindowTitle); err != nil {
+		return nil, err
+	}
+	return base, nil
+}
+
+func configureV2(store *profile.Store, name string, env *[]string, windowTitle bool) error {
+	if store.Engine(name) != profile.EngineV2 {
+		return nil
+	}
+	stateHome := store.StatePath(name)
+	if err := os.MkdirAll(stateHome, 0o700); err != nil {
+		return fmt.Errorf("could not create V2 service state directory: %w", err)
+	}
+	*env = xdg.Set(*env, xdg.StateHome, filepath.Clean(stateHome))
+	if windowTitle && xdg.Lookup(*env, "OPENCODE_CLI_CONFIG_CONTENT") == "" {
+		*env = xdg.Set(*env, "OPENCODE_CLI_CONFIG_CONTENT", `{"terminal":{"title":false}}`)
+	}
+	return nil
 }
 
 // WarnCwdLeak warns on w when the working directory makes OpenCode scan the

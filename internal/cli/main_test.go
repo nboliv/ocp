@@ -149,6 +149,31 @@ func TestNewDuplicateFails(t *testing.T) {
 	}
 }
 
+// A read-only profile root must fail loudly instead of silently creating a
+// partial profile — and it must not escape the root looking for a writable
+// spot.
+func TestCreateOnReadOnlyRootFails(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses file permissions")
+	}
+	h := newHarness(t)
+	root := h.store.Root
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(root, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0o755) })
+
+	if _, err := h.run("new", "backend"); err == nil {
+		t.Fatal("expected an error creating a profile in a read-only root")
+	}
+	if _, err := os.Stat(h.store.Path("backend")); !os.IsNotExist(err) {
+		t.Errorf("a partial profile was left behind: %v", err)
+	}
+}
+
 func TestProfileOptionLabels(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")

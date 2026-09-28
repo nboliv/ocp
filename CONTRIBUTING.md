@@ -41,10 +41,26 @@ go mod tidy
 
 CI additionally checks module consistency, runs `staticcheck` and
 `govulncheck`, enforces at least 70% test coverage, builds on Linux and macOS,
-and cross-compiles for `darwin/linux` on `amd64/arm64` (`make release`).
+and cross-compiles for `darwin/linux` on `amd64/arm64` (`make release`). The
+release workflow repeats the formatting, vet, build, race and vulnerability
+checks before publishing, so a broken tag cannot ship.
 
-Required CI checks must be enabled in GitHub branch protection for `master`.
-The repository should require the Linux and macOS test jobs, `staticcheck`,
+The CLI runs one command per process and keeps no shared mutable state between
+invocations, so there is no concurrency surface to test today; that changes the
+moment a command starts spawning workers, and the test should land with it.
+
+## Pinned tool and action versions
+
+The Go tools CI installs are pinned by version (`staticcheck@2025.1.1`,
+`govulncheck@v1.8.0`) so an upstream release cannot change the result
+overnight. GitHub Actions are pinned to a full version tag and kept current
+through the weekly Dependabot pull requests (`.github/dependabot.yml`); raising
+a tool or an action pin is a normal, reviewable change — do not reintroduce
+`@latest`.
+
+Required CI checks must be enabled in GitHub branch protection for `master`
+(repository setting; it cannot be expressed in the workflow files). The
+repository should require the Linux and macOS test jobs, `staticcheck`,
 `govulncheck`, module consistency, and cross-build checks before merging.
 
 ## Conventions

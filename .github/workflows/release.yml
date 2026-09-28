@@ -37,6 +37,11 @@ jobs:
         env:
           CGO_ENABLED: "1"
 
+      - name: scan for known vulnerabilities
+        run: |
+          GOTOOLCHAIN=auto go install golang.org/x/vuln/cmd/govulncheck@v1.8.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
       - name: build release artifacts
         run: make release VERSION=${GITHUB_REF_NAME}
 

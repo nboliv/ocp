@@ -133,7 +133,7 @@ func ExtractTarGz(src io.Reader, dir string) error {
 			if err = os.MkdirAll(filepath.Dir(target), 0o755); err == nil {
 				err = os.Symlink(h.Linkname, target)
 			}
-		case tar.TypeReg, tar.TypeRegA:
+		case tar.TypeReg:
 			if err = os.MkdirAll(filepath.Dir(target), 0o755); err == nil {
 				var f *os.File
 				f, err = os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(h.Mode))

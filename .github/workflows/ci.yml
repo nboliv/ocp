@@ -170,3 +170,27 @@ jobs:
           go mod tidy
           diff -u "$before/go.mod" go.mod
           diff -u "$before/go.sum" go.sum
+
+  fuzz:
+    name: fuzz
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version: '1.26.x'
+          cache: true
+
+      # The seed corpus already replays inside the normal `go test` job, so this
+      # is the regression floor plus a short random search. Bounded, one target
+      # per invocation, so a hang in one cannot starve the others.
+      - name: fuzz the isolation guard and the frontmatter parser
+        run: |
+          for target in FuzzValidateName FuzzParseFrontmatter FuzzSetFrontmatterField; do
+            echo "--- $target"
+            go test -run=^$ -fuzz="$target" -fuzztime=20s ./internal/profile
+          done

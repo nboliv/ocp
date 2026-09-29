@@ -69,17 +69,34 @@ jobs:
         run: |
           set -euo pipefail
           go build -o ocp ./cmd/ocp
-          export OCP_PROFILES_DIR="$(mktemp -d)/profiles"
-          ./ocp list
-          ./ocp new backend
-          if ./ocp new backend; then exit 1; fi
-          ./ocp clone backend backend-v2
-          ./ocp list
-          ./ocp agents backend-v2
-          ./ocp commands backend-v2
-          ./ocp path backend-v2
-          ./ocp completion bash > /dev/null
-          ./ocp completion zsh > /dev/null
+
+          # Everything ocp writes belongs under OCP_PROFILES_DIR. The real HOME
+          # and the XDG directories point at watched temp dirs, so a leak into
+          # the user's home fails the check at the end.
+          work="$(mktemp -d)"
+          export OCP_PROFILES_DIR="$work/profiles"
+          export HOME="$work/home"
+          export XDG_CONFIG_HOME="$work/xdg-config"
+          export XDG_DATA_HOME="$work/xdg-data"
+          export XDG_CACHE_HOME="$work/xdg-cache"
+          export XDG_STATE_HOME="$work/xdg-state"
+          mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
+
+          # Exit codes are asserted explicitly: ok expects 0, fail expects
+          # non-zero. "set -e" would abort on a bare failure either way.
+          ok() { if ! "$@"; then echo "expected success: $*"; exit 1; fi; }
+          fail() { if "$@"; then echo "expected non-zero exit: $*"; exit 1; fi; }
+
+          ok ./ocp list
+          ok ./ocp new backend
+          fail ./ocp new backend
+          ok ./ocp clone backend backend-v2
+          ok ./ocp list
+          ok ./ocp agents backend-v2
+          ok ./ocp commands backend-v2
+          ok ./ocp path backend-v2
+          ok ./ocp completion bash > /dev/null
+          ok ./ocp completion zsh > /dev/null
           grep -q '"default_agent": "backend-v2"' "$OCP_PROFILES_DIR/backend-v2/opencode.json"
           test -f "$OCP_PROFILES_DIR/backend-v2/agent/backend-v2.md"
 
@@ -88,28 +105,42 @@ jobs:
           mkdir -p "$fake_config/agents" "$fake_config/node_modules/heavy"
           echo '{}' > "$fake_config/opencode.json"
           printf -- '---\nname: imported\n---\n' > "$fake_config/agents/imported.md"
-          ./ocp import lab --from "$fake_config"
-          ./ocp agents lab | grep -q imported
+          ok ./ocp import lab --from "$fake_config"
+          case "$(./ocp agents lab)" in
+            *imported*) ;;
+            *) echo "agents lab did not list the imported agent"; exit 1 ;;
+          esac
           test ! -e "$OCP_PROFILES_DIR/lab/node_modules"
 
           # invalid input must fail without escaping the profile root
-          if ./ocp agents missing; then exit 1; fi
+          fail ./ocp agents missing
           test "$(find "$OCP_PROFILES_DIR" -type f -o -type l | wc -l)" -gt 0
 
           # removals
-          ./ocp agents rm lab imported
-          ./ocp clear backend-v2 -f
-          ./ocp rm lab backend-v2 -f
-          ! ./ocp list | grep -q backend-v2
+          ok ./ocp agents rm lab imported
+          ok ./ocp clear backend-v2 -f
+          ok ./ocp rm lab backend-v2 -f
+          test ! -e "$OCP_PROFILES_DIR/backend-v2"
+          test ! -e "$OCP_PROFILES_DIR/lab"
+
+          # nothing escaped the authorized directories
+          for dir in "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"; do
+            leftovers="$(find "$dir" -mindepth 1 -print -quit)"
+            if [ -n "$leftovers" ]; then
+              echo "unexpected files written outside the profile root in $dir:"
+              find "$dir" -mindepth 1
+              exit 1
+            fi
+          done
 
   cross-build:
     name: cross-build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4.2.2
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@v7.0.0
         with:
           go-version-file: go.mod
           cache: true
@@ -122,16 +153,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4.2.2
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@v7.0.0
         with:
           go-version: '1.26.x'
           cache: true
 
       - name: scan for known vulnerabilities
         run: |
-          GOTOOLCHAIN=auto go install golang.org/x/vuln/cmd/govulncheck@latest
+          GOTOOLCHAIN=auto go install golang.org/x/vuln/cmd/govulncheck@v1.8.0
           "$(go env GOPATH)/bin/govulncheck" ./...
 
   staticcheck:
@@ -139,9 +170,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4.2.2
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@v7.0.0
         with:
           go-version-file: go.mod
           cache: true
@@ -156,9 +187,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4.2.2
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@v7.0.0
         with:
           go-version-file: go.mod
           cache: true
@@ -170,3 +201,27 @@ jobs:
           go mod tidy
           diff -u "$before/go.mod" go.mod
           diff -u "$before/go.sum" go.sum
+
+  fuzz:
+    name: fuzz
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version: '1.26.x'
+          cache: true
+
+      # The seed corpus already replays inside the normal `go test` job, so this
+      # is the regression floor plus a short random search. Bounded, one target
+      # per invocation, so a hang in one cannot starve the others.
+      - name: fuzz the isolation guard and the frontmatter parser
+        run: |
+          for target in FuzzValidateName FuzzParseFrontmatter FuzzSetFrontmatterField; do
+            echo "--- $target"
+            go test -run=^$ -fuzz="$target" -fuzztime=20s ./internal/profile
+          done

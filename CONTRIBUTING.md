@@ -28,6 +28,16 @@ make lint       # gofmt -l + go vet
 
 `make help` lists every target.
 
+## Local Git hooks
+
+Enable the hooks once:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+Before each commit, the pre-commit hook runs `make test`. Before each push, the pre-push hook runs `make install` from the current worktree. A failed command blocks the commit or push.
+
 ## Before opening a pull request
 
 Run what CI runs:

@@ -15,13 +15,13 @@ package cli
 import (
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
 	"github.com/nboliv/ocp/internal/profile"
+	"github.com/nboliv/ocp/internal/sandbox"
 )
 
 // view is finished data that knows how to present itself to the eyes and to a
@@ -69,6 +69,7 @@ func newListView(store *profile.Store) (listView, error) {
 			Current:      n == current,
 			Strict:       store.Strict(n),
 			DataIsolated: store.DataIsolated(n),
+			Engine:       store.Engine(n),
 		})
 	}
 	return listView{root: store.Root, current: current, profiles: rows}, nil
@@ -144,8 +145,9 @@ type showView struct {
 	shadow        string
 	shadowMounted bool
 	strict        bool
-	// strictSkills are the .agents skills that strict mode turns off along with
-	// the external ones — the mode's only cost that is not obvious.
+	engine        string
+	// strictSkills are the .agents skills that V1 strict mode turns off along with
+	// external ones — the mode's only cost that is not obvious.
 	strictSkills []string
 	bin          string
 	data         dataView
@@ -170,14 +172,15 @@ func newShowView(store *profile.Store, name string) (showView, error) {
 		dir:     dir,
 		shadow:  store.HomePath(name),
 		strict:  store.Strict(name),
+		engine:  store.Engine(name),
 		bin:     store.Bin(name),
 		data:    newDataView(store, name),
 		agent:   agent,
 	}
-	if info, err := os.Stat(v.shadow); err == nil && info.IsDir() {
+	if sandbox.LinkTarget(v.shadow) != "" {
 		v.shadowMounted = true
 	}
-	if v.strict {
+	if v.strict && v.engine == profile.EngineV1 {
 		// Failing to count the skills must not bring the show down.
 		if skills, err := profile.ListAgentSkills(dir); err == nil {
 			v.strictSkills = skills
@@ -204,6 +207,7 @@ func (v showView) JSON() any {
 		Dir:       v.dir,
 		ShadowDir: v.shadow,
 		Strict:    v.strict,
+		Engine:    v.engine,
 		Bin:       v.bin,
 		Data: dataJSON{
 			Isolated:    v.data.isolated,
@@ -227,6 +231,10 @@ func (v showView) Text(w io.Writer) error {
 	}
 	rows = append(rows, v.data.rows()...)
 	rows = append(rows, [2]string{"strict mode", v.strictRow()})
+	rows = append(rows, [2]string{"engine", v.engine})
+	if v.engine == profile.EngineV2 {
+		rows = append(rows, [2]string{"V2 service", "private state; sessions and database follow the data setting"})
+	}
 	if v.bin != "" {
 		rows = append(rows, [2]string{"binary", v.bin})
 	}
@@ -251,6 +259,9 @@ func (v showView) shadowRow() string {
 func (v showView) strictRow() string {
 	if !v.strict {
 		return "off (opencode still reads .claude, .agents and .opencode from the cwd)"
+	}
+	if v.engine == profile.EngineV2 {
+		return "on (ignores project config; external-skill suppression is unverified in V2)"
 	}
 	state := "on (ignores .claude, .agents and .opencode from the cwd)"
 	if n := len(v.strictSkills); n > 0 {

@@ -42,12 +42,12 @@ func newImportCmd(env *Env) *cobra.Command {
 					defFrom, _ = profile.DefaultConfigDir()
 				}
 				a, err := askCreateForm(cmd.InOrStdin(), cmd.OutOrStdout(),
-					createAnswers{source: defFrom, isolate: opts.isolateData, strict: opts.strict}, true)
+					createAnswers{source: defFrom, isolate: opts.isolateData, strict: opts.strict, engine: opts.engine}, true)
 				if err != nil {
 					return err
 				}
 				name, from = a.name, a.source
-				opts.isolateData, opts.strict = a.isolate, a.strict
+				opts.isolateData, opts.strict, opts.engine = a.isolate, a.strict, a.engine
 			}
 			src := from
 			if src == "" {

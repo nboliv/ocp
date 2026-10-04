@@ -106,6 +106,44 @@ func TestBinOfMissingProfileIsEmpty(t *testing.T) {
 	}
 }
 
+func TestEngineDefaultsValidatesAndTravelsWithClone(t *testing.T) {
+	s := newTestStore(t)
+	mustCreate(t, s, "backend")
+	if got := s.Engine("backend"); got != EngineV1 {
+		t.Fatalf("Engine = %q, want default %q", got, EngineV1)
+	}
+	if err := s.SetEngine("backend", EngineV2); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Engine("backend"); got != EngineV2 {
+		t.Fatalf("Engine = %q, want %q", got, EngineV2)
+	}
+	if _, err := s.Clone("backend", "copy"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Engine("copy"); got != EngineV2 {
+		t.Errorf("cloned engine = %q, want %q", got, EngineV2)
+	}
+	if err := s.SetEngine("copy", EngineV1); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Engine("copy"); got != EngineV1 {
+		t.Errorf("reset engine = %q, want %q", got, EngineV1)
+	}
+	if err := s.SetEngine("copy", "v3"); err == nil {
+		t.Fatal("SetEngine accepted an unsupported engine")
+	}
+}
+
+func TestEngineInvalidMarkerFallsBackToV1(t *testing.T) {
+	s := newTestStore(t)
+	dir := mustCreate(t, s, "backend")
+	writeFile(t, filepath.Join(dir, EngineMarker), "unknown\n")
+	if got := s.Engine("backend"); got != EngineV1 {
+		t.Errorf("Engine = %q, want fallback %q", got, EngineV1)
+	}
+}
+
 func TestListAgentSkills(t *testing.T) {
 	s := newTestStore(t)
 	dir := mustCreate(t, s, "backend")

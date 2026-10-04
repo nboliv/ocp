@@ -139,9 +139,9 @@ Na maioria das distribuições Linux o pacote já está instalado.
 | `ocp show <perfil>` | Mostra caminhos, modo de dados, agente padrão e contagens |
 | `ocp doctor` | Diagnostica a instalação e os perfis |
 | `ocp bind [perfil]` | [Amarra](#vínculo-de-projeto) o diretório atual a um perfil (`--rm` desfaz) |
-| `ocp new <perfil>` | Cria a estrutura de um novo perfil |
-| `ocp import <perfil>` | Cria um perfil a partir da config global do OpenCode |
-| `ocp clone <origem> <novo>` | Copia um perfil inteiro, renomeando o agente principal |
+| `ocp new <perfil> --engine v1` (ou `v2`) | Cria um perfil para a versão escolhida (padrão: V1) |
+| `ocp import <perfil> --engine v1` (ou `v2`) | Cria um perfil a partir da config global do OpenCode |
+| `ocp clone <origem> <novo> [--engine v1]` (ou `v2`) | Copia um perfil e herda seu engine, salvo se substituído |
 | `ocp mv <antigo> <novo>` | Renomeia um perfil, levando dados e agente junto |
 | `ocp rm <perfil>...` | Apaga perfis inteiros (`-f` pula a confirmação) |
 | `ocp clear <perfil>` | Esvazia as configurações do perfil, mantendo o perfil |
@@ -413,6 +413,49 @@ As colunas de `ocp agents`/`ocp skills` vêm justamente desse `description:`.
 Arquivos sem frontmatter não quebram a listagem — aparecem como
 `(no description)`.
 
+## OpenCode V1 e V2
+
+Perfis usam V1 por padrão, preservando o comportamento existente. Escolha V2
+explicitamente; o `ocp` não escolhe o binário. Mantenha os dois binários e
+fixe um em cada perfil com `.ocp-bin` ou `OCP_OPENCODE_BIN`:
+
+```bash
+ocp new novo --engine v2
+printf '%s\n' /caminho/opencode-v2 > "$(ocp path novo)/.ocp-bin"
+ocp clone backend backend-v2 --engine v2
+```
+
+V1 e V2 informam sua linha em `opencode --version` (major `1` e `2`);
+`ocp doctor` compara o perfil com o binário. A
+[documentação da CLI V2](https://opencode.ai/v2/docs/cli) descreve um servidor
+compartilhado e registra o serviço em `XDG_STATE_HOME`. Para perfis V2, o `ocp`
+usa um diretório privado para essa raiz, sem reutilizar o servidor global já
+iniciado. O HOME sombra continua selecionando a configuração e as skills do perfil.
+
+A [documentação de skills V2](https://opencode.ai/v2/docs/skills) não documenta
+`OPENCODE_DISABLE_EXTERNAL_SKILLS`; no modo estrito, o `ocp`
+define apenas `OPENCODE_DISABLE_PROJECT_CONFIG`, que é documentada. O HOME
+sombra oculta as raízes globais de skills compatíveis, mas `ocp doctor` avisa
+sobre a variável estrita não verificada. Sessões e banco V2 continuam seguindo
+a configuração de dados do perfil; use `--isolate-data` para separá-los.
+Servidores V2 concorrentes com dados compartilhados não foram testados
+manualmente.
+
+A [configuração da CLI V2](https://opencode.ai/v2/docs/cli/config) usa
+`cli.json` (`terminal.title`) em vez da variável de título do V1.
+Ao definir o título da janela do perfil, o `ocp` desativa as atualizações de
+título da V2 por `OPENCODE_CLI_CONFIG_CONTENT`, sem editar `cli.json`; uma
+configuração inline fornecida pelo chamador não é alterada. Plugins V2 usam uma
+API nova e não são compatíveis com plugins V1.
+
+Pesquisa de compatibilidade: `--standalone` inicia um servidor privado, mas
+`XDG_STATE_HOME` por perfil evita injetar uma flag e cobre lançamento direto,
+ativado e encapsulado. A documentação V2 descreve os caminhos de serviço e
+`cli.json`, mas não documenta `OPENCODE_CONFIG_DIR` nem
+`OPENCODE_DISABLE_EXTERNAL_SKILLS`; portanto, o modo `--shared` e essa parte do
+modo estrito não são considerados verificados. Os serviços V2 ainda
+compartilham o banco, a menos que `--isolate-data` esteja ativado.
+
 ## Como o isolamento funciona
 
 Este é o coração do `ocp`, e o caminho óbvio **não funciona**.
@@ -453,15 +496,15 @@ normalmente — mas troca exatamente as três raízes de onde vem o vazamento:
                                         # .opencode e .claude: ausentes
 ```
 
-Dados, cache e estado continuam apontando para os diretórios reais via
-`XDG_DATA_HOME`, `XDG_CACHE_HOME` e `XDG_STATE_HOME` — ou seja, **autenticação,
-sessões e o banco do OpenCode são compartilhados** entre todos os perfis. Você
-não precisa logar de novo a cada perfil. Quem quiser separar também isso pede
-[dados isolados](#dados-isolados-uma-conta-por-perfil).
+Dados e cache continuam apontando para os diretórios reais via `XDG_DATA_HOME` e
+`XDG_CACHE_HOME` — autenticação, sessões e banco são compartilhados por padrão.
+V1 também compartilha estado; V2 define um `XDG_STATE_HOME` privado para não se
+conectar ao servidor global. Use [dados isolados](#dados-isolados-uma-conta-por-perfil)
+para separar também sessões e banco V2.
 
 O HOME sombra é remontado a cada execução (links novos entram, obsoletos saem),
-então ele nunca fica dessincronizado do seu home real. Ele contém **apenas
-symlinks**: apagá-lo não toca em nada de verdade.
+então ele nunca fica dessincronizado do seu home real. O estado privado do
+serviço V2 também é guardado ali; apagá-lo não toca no home real.
 
 ### Dados isolados: uma conta por perfil
 
@@ -612,13 +655,13 @@ Para silenciar: `export OCP_NO_CWD_WARNING=1`. Para **fechar**, use o
 
 ### O modo estrito: fechando a brecha
 
-`OPENCODE_DISABLE_PROJECT_CONFIG=1` sozinho tira só o `.opencode/`, e por isso
+Na V1, `OPENCODE_DISABLE_PROJECT_CONFIG=1` sozinho tira só o `.opencode/`, e por isso
 não bastava. Mas ele tem um par: `OPENCODE_DISABLE_EXTERNAL_SKILLS=1` desliga a
 leitura de `.claude/skills` **e** de `.agents/skills`, venham do `cwd` ou do
 home. Juntas, as duas fecham todos os caminhos ancorados no diretório de
 trabalho.
 
-Um perfil estrito abre com as duas ligadas. Medido no opencode 1.18.10, no pior
+Um perfil V1 estrito abre com as duas ligadas. Medido no opencode 1.18.10, no pior
 caso — um diretório dentro do home, sem repositório git acima:
 
 ```console
@@ -641,7 +684,8 @@ O modo é ortogonal ao HOME sombra: um fecha o que o OpenCode procura a partir
 do `$HOME`, o outro o que ele procura subindo do `cwd`. Vale inclusive no modo
 `--shared`.
 
-**O custo é real**, e é por isso que o modo é opcional:
+O comportamento e o custo abaixo são específicos da V1. **O custo é real**, e
+é por isso que o modo é opcional:
 
 | | Perfil comum | Perfil estrito |
 | --- | --- | --- |
@@ -665,6 +709,11 @@ profiles:
 
 Quem usa o modo estrito e quer skills próprias deve mantê-las em
 `<perfil>/skills/`, que continua carregando normalmente.
+
+Esse comportamento é específico da V1. A V2 recebe apenas
+`OPENCODE_DISABLE_PROJECT_CONFIG`, que é documentada; a documentação não
+confirma a variável de skills externas, então o `ocp doctor` avisa quando o modo
+estrito está ativo em V2.
 
 ### Voltando ao modo antigo
 
@@ -758,9 +807,11 @@ deploy
 | `OCP_NO_RENAME` | — | Se definida, não renomeia a janela (igual a `--no-rename`) |
 | `HOME`, `XDG_CONFIG_HOME` | — | Redefinidas **pelo** `ocp` no modo isolado |
 | `XDG_DATA_HOME` | — | Redefinida **pelo** `ocp` só em perfis com [dados isolados](#dados-isolados-uma-conta-por-perfil) |
+| `XDG_STATE_HOME` | — | Redefinida **pelo** `ocp` em perfis V2 para isolar o serviço em segundo plano |
 | `OPENCODE_CONFIG_DIR` | — | Definida **pelo** `ocp` apenas no modo `--shared` |
+| `OPENCODE_CLI_CONFIG_CONTENT` | — | Definida **pelo** `ocp` para título da janela V2, salvo se já estiver definida |
 | `OPENCODE_PROFILE` | — | Definida **pelo** `ocp` com o nome do perfil em execução |
-| `OPENCODE_DISABLE_EXTERNAL_SKILLS`, `OPENCODE_DISABLE_PROJECT_CONFIG` | — | Definidas **pelo** `ocp` no [modo estrito](#o-modo-estrito-fechando-a-brecha) |
+| `OPENCODE_DISABLE_EXTERNAL_SKILLS`, `OPENCODE_DISABLE_PROJECT_CONFIG` | — | Definidas **pelo** `ocp` no modo estrito V1; V2 define apenas a variável de config do projeto |
 
 O OpenCode não lê `OPENCODE_PROFILE`: ela existe para que plugins, statusline e
 o prompt do shell saibam em qual perfil estão. Ela é definida nos dois modos.

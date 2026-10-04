@@ -146,9 +146,9 @@ On most Linux distributions the package is already installed.
 | `ocp show <profile>` | Shows paths, data mode, default agent and counts |
 | `ocp doctor` | Diagnoses the installation and the profiles |
 | `ocp bind [profile]` | [Ties](#project-binding) the current directory to a profile (`--rm` undoes it) |
-| `ocp new <profile>` | Creates the structure of a new profile |
-| `ocp import <profile>` | Creates a profile from OpenCode's global config |
-| `ocp clone <source> <new>` | Copies a whole profile, renaming the main agent |
+| `ocp new <profile> --engine v1` (or `v2`) | Creates a profile for the selected release line (default: V1) |
+| `ocp import <profile> --engine v1` (or `v2`) | Creates a profile from OpenCode's global config |
+| `ocp clone <source> <new> [--engine v1]` (or `v2`) | Copies a profile; inherits its engine unless overridden |
 | `ocp mv <old> <new>` | Renames a profile, carrying data and agent along |
 | `ocp rm <profile>...` | Deletes whole profiles (`-f` skips the confirmation) |
 | `ocp clear <profile>` | Empties the profile's configuration, keeping the profile |
@@ -424,6 +424,48 @@ The columns of `ocp agents`/`ocp skills` come from exactly that `description:`.
 Files without frontmatter do not break the listing — they show up as
 `(no description)`.
 
+## OpenCode V1 and V2
+
+Profiles default to V1, preserving existing launch behavior. Select V2
+explicitly; `ocp` does not choose a binary for you. Keep both binaries and pin
+one to each profile with `.ocp-bin` or `OCP_OPENCODE_BIN`:
+
+```bash
+ocp new next --engine v2
+printf '%s\n' /path/to/opencode-v2 > "$(ocp path next)/.ocp-bin"
+ocp clone backend backend-v2 --engine v2
+```
+
+V1 and V2 both report their release line in `opencode --version` (major `1`
+and `2` respectively); `ocp doctor` checks the selected profile against its
+binary. The [V2 CLI docs](https://opencode.ai/v2/docs/cli) describe a shared
+background server and store its service registration under `XDG_STATE_HOME`.
+For V2 profiles, `ocp` gives that root a profile-private directory, so an
+already-running global server is not reused. The shadow HOME continues to select
+the profile's config and skill roots.
+
+The [V2 skills docs](https://opencode.ai/v2/docs/skills) do not document
+`OPENCODE_DISABLE_EXTERNAL_SKILLS`; strict V2 launches set only the documented
+`OPENCODE_DISABLE_PROJECT_CONFIG`. The shadow HOME hides
+global compatibility skill roots, but `ocp doctor` warns about the unverified
+strict-mode variable. V2 session/database data still follows the profile's
+data setting; use `--isolate-data` when those must not be shared. Concurrent
+V2 servers using shared data have not been manually acceptance-tested.
+
+V2 [CLI settings](https://opencode.ai/v2/docs/cli/config) use `cli.json`
+(`terminal.title`) instead of the V1 terminal title environment variable. When
+assigning a profile window title, `ocp` disables V2 title updates through
+`OPENCODE_CLI_CONFIG_CONTENT` without editing `cli.json`; a caller-provided
+inline config is left untouched. V2 plugins use a new API and are not compatible
+with V1 plugins.
+
+Compatibility research: `--standalone` starts a private server, but per-profile
+`XDG_STATE_HOME` avoids injecting a CLI flag and covers direct, activated, and
+wrapped launches. V2 docs describe the `cli.json` and service paths; they do not
+document `OPENCODE_CONFIG_DIR` or `OPENCODE_DISABLE_EXTERNAL_SKILLS`, so
+`--shared` config discovery and that strict-mode behavior are not claimed as
+verified. V2 services still share the database unless `--isolate-data` is set.
+
 ## How the isolation works
 
 This is the heart of `ocp`, and the obvious route **does not work**.
@@ -464,15 +506,16 @@ the roots the leak comes from:
                                         # .opencode and .claude: absent
 ```
 
-Data, cache and state still point at the real directories through
-`XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_STATE_HOME` — that is,
-**authentication, sessions and the OpenCode database are shared** across every
-profile. You do not have to log in again for each profile. Whoever wants those
-separated too asks for [isolated data](#isolated-data-one-account-per-profile).
+Data and cache still point at the real directories through `XDG_DATA_HOME` and
+`XDG_CACHE_HOME` — authentication, sessions and the OpenCode database are
+shared across profiles by default. V1 also shares state; V2 overrides
+`XDG_STATE_HOME` with a profile-private service root so it cannot connect to
+the global V2 server. Use [isolated data](#isolated-data-one-account-per-profile)
+to separate V2 sessions and database as well.
 
 The shadow HOME is rebuilt on every run (new links come in, stale ones go out),
-so it never drifts out of sync with your real home. It holds **only symlinks**:
-deleting it touches nothing real.
+so it never drifts out of sync with your real home. V2's private service state
+is also stored under that path; deleting it does not touch the real home.
 
 ### Isolated data: one account per profile
 
@@ -627,13 +670,13 @@ To silence it: `export OCP_NO_CWD_WARNING=1`. To **close** it, use
 
 ### Strict mode: closing the gap
 
-`OPENCODE_DISABLE_PROJECT_CONFIG=1` on its own removes only `.opencode/`, which
+In V1, `OPENCODE_DISABLE_PROJECT_CONFIG=1` on its own removes only `.opencode/`, which
 is why it was not enough. But it has a companion:
 `OPENCODE_DISABLE_EXTERNAL_SKILLS=1` turns off reading `.claude/skills` **and**
 `.agents/skills`, whether they come from the `cwd` or from the home. Together,
 the two close every path anchored on the working directory.
 
-A strict profile opens with both on. Measured on opencode 1.18.10, in the worst
+A strict V1 profile opens with both on. Measured on opencode 1.18.10, in the worst
 case — a directory inside the home, with no git repository above it:
 
 ```console
@@ -656,7 +699,8 @@ The mode is orthogonal to the shadow HOME: one closes what OpenCode looks for
 starting at `$HOME`, the other what it looks for walking up from the `cwd`. It
 applies in `--shared` mode too.
 
-**The cost is real**, and that is why the mode is opt-in:
+The following behavior and cost table are V1-specific. **The cost is real**, and
+that is why the mode is opt-in:
 
 | | Ordinary profile | Strict profile |
 | --- | --- | --- |
@@ -680,6 +724,10 @@ profiles:
 
 Whoever uses strict mode and wants skills of their own should keep them in
 `<profile>/skills/`, which keeps loading normally.
+
+That behavior is V1-specific. V2 only receives the documented
+`OPENCODE_DISABLE_PROJECT_CONFIG`; its docs do not confirm the external-skills
+variable, so `ocp doctor` warns when strict mode is enabled for V2.
 
 ### Going back to the old mode
 
@@ -773,9 +821,11 @@ deploy
 | `OCP_NO_RENAME` | — | When set, does not rename the window (same as `--no-rename`) |
 | `HOME`, `XDG_CONFIG_HOME` | — | Redefined **by** `ocp` in isolated mode |
 | `XDG_DATA_HOME` | — | Redefined **by** `ocp` only in profiles with [isolated data](#isolated-data-one-account-per-profile) |
+| `XDG_STATE_HOME` | — | Redefined **by** `ocp` for V2 profiles to isolate the background service |
 | `OPENCODE_CONFIG_DIR` | — | Set **by** `ocp` only in `--shared` mode |
+| `OPENCODE_CLI_CONFIG_CONTENT` | — | Set **by** `ocp` for V2 window-title control unless already set |
 | `OPENCODE_PROFILE` | — | Set **by** `ocp` to the name of the running profile |
-| `OPENCODE_DISABLE_EXTERNAL_SKILLS`, `OPENCODE_DISABLE_PROJECT_CONFIG` | — | Set **by** `ocp` in [strict mode](#strict-mode-closing-the-gap) |
+| `OPENCODE_DISABLE_EXTERNAL_SKILLS`, `OPENCODE_DISABLE_PROJECT_CONFIG` | — | Set **by** `ocp` in V1 [strict mode](#strict-mode-closing-the-gap) |
 
 OpenCode does not read `OPENCODE_PROFILE`: it exists so that plugins,
 statuslines and the shell prompt know which profile they are in. It is set in

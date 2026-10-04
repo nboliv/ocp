@@ -19,6 +19,9 @@ Preparing the first public release.
 
 ### Added
 
+- Explicit per-profile OpenCode V1/V2 engine selection; V2 profiles use private
+  service state, and `ocp doctor` checks engine/binary mismatches and warns
+  about shared data and unverified V2 behavior.
 - Isolated profiles through a shadow `$HOME`, so a profile sees only its own
   agents, skills, commands and plugins.
 - Optional per-profile data isolation (`--isolate-data`): separate credentials,

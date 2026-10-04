@@ -53,11 +53,11 @@ func newNewCmd(env *Env) *cobra.Command {
 					return fmt.Errorf("give the profile name — e.g.: ocp new backend")
 				}
 				a, err := askCreateForm(cmd.InOrStdin(), cmd.OutOrStdout(),
-					createAnswers{isolate: opts.isolateData, strict: opts.strict}, false)
+					createAnswers{isolate: opts.isolateData, strict: opts.strict, engine: opts.engine}, false)
 				if err != nil {
 					return err
 				}
-				name, opts.isolateData, opts.strict = a.name, a.isolate, a.strict
+				name, opts.isolateData, opts.strict, opts.engine = a.name, a.isolate, a.strict, a.engine
 			}
 
 			dir, err := env.Store.Create(name)
@@ -145,11 +145,16 @@ func newCloneCmd(env *Env) *cobra.Command {
 				// inheriting (no flag at all, the clone's default), differing
 				// means overriding.
 				isolated, strict := env.Store.DataIsolated(src), env.Store.Strict(src)
-				a, err := askCreateForm(in, out, createAnswers{isolate: isolated, strict: strict}, false)
+				engine := env.Store.Engine(src)
+				if opts.engine != "" {
+					engine = opts.engine
+				}
+				a, err := askCreateForm(in, out, createAnswers{isolate: isolated, strict: strict, engine: engine}, false)
 				if err != nil {
 					return err
 				}
 				dst = a.name
+				opts.engine = a.engine
 				opts.isolateData, opts.shareData = false, false
 				if a.isolate != isolated {
 					opts.isolateData, opts.shareData = a.isolate, !a.isolate

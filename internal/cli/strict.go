@@ -9,16 +9,13 @@ import (
 // strictFlagHelp is the help text of the flag that turns strict mode on. It
 // shows up in "ocp new", "ocp import" and "ocp clone", so it is worth having
 // only one.
-const strictFlagHelp = "ignore the skills and configuration opencode would " +
-	"find walking up from the working directory (.claude, .agents and .opencode)"
+const strictFlagHelp = "ignore project configuration found from the working directory; V1 also suppresses external skills"
 
 // strictLines turns a freshly created profile's strict mode on or off and
 // returns what to print to the user.
 //
-// Turning it on has a cost that has to show: the skills the profile may have in
-// .agents (installed with "npx skills") stop loading along with the external
-// ones, because the OpenCode key that ignores them does not tell the sources
-// apart.
+// In V1, turning strict mode on also hides the profile's .agents skills because
+// the OpenCode key does not distinguish their source from external ones.
 func strictLines(store *profile.Store, name string, on bool) ([]string, error) {
 	if err := store.SetStrict(name, on); err != nil {
 		return nil, err
@@ -27,6 +24,9 @@ func strictLines(store *profile.Store, name string, on bool) ([]string, error) {
 		return nil, nil
 	}
 	lines := []string{"strict mode on (marker " + profile.StrictMarker + ")"}
+	if store.Engine(name) == profile.EngineV2 {
+		return lines, nil
+	}
 
 	entries, err := profile.ListAgentSkills(store.Path(name))
 	if err != nil {

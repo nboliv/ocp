@@ -32,6 +32,7 @@ type profileRow struct {
 	Current      bool   `json:"current"`
 	Strict       bool   `json:"strict"`
 	DataIsolated bool   `json:"data_isolated"`
+	Engine       string `json:"engine"`
 }
 
 // profileJSON is the serialized form of a profile in "ocp show".
@@ -41,6 +42,7 @@ type profileJSON struct {
 	Dir       string         `json:"dir"`
 	ShadowDir string         `json:"shadow_home"`
 	Strict    bool           `json:"strict"`
+	Engine    string         `json:"engine"`
 	Bin       string         `json:"bin,omitempty"`
 	Data      dataJSON       `json:"data"`
 	Agent     string         `json:"default_agent"`

@@ -68,6 +68,18 @@ func TestShowIsolatedProfile(t *testing.T) {
 	}
 }
 
+func TestShowV2Caveat(t *testing.T) {
+	h := newHarness(t)
+	h.mustRun("new", "next", "--engine", profile.EngineV2)
+
+	out := h.mustRun("show", "next")
+	for _, want := range []string{"engine v2", "private state", "sessions and database follow the data setting"} {
+		if !strings.Contains(normalize(out), want) {
+			t.Errorf("show = %q, missing %q", out, want)
+		}
+	}
+}
+
 func TestShowMarksTheCurrentProfile(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)

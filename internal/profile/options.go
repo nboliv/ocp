@@ -154,8 +154,10 @@ func (s *Store) SetBin(name, bin string) error {
 	return s.putMarker(name, binMark, bin+"\n")
 }
 
-// Engine returns the profile's engine, defaulting to V1 for absent, unreadable
-// or invalid markers so existing profiles keep their original behavior.
+// Engine returns the profile's pinned engine, defaulting to V1 for absent,
+// unreadable or invalid markers. It does not look at the binary: use
+// EnginePinned to tell "pinned to V1" from "no marker, follow the binary" —
+// launch.Engine is what resolves the engine that actually runs.
 func (s *Store) Engine(name string) string {
 	if s.readMarker(name, engineMark) == EngineV2 {
 		return EngineV2
@@ -163,16 +165,20 @@ func (s *Store) Engine(name string) string {
 	return EngineV1
 }
 
+// EnginePinned reports whether the profile carries an explicit .ocp-engine
+// marker. Without one the engine follows the binary that will run, so a V2
+// binary is not silently treated as V1.
+func (s *Store) EnginePinned(name string) bool { return s.hasMarker(name, engineMark) }
+
 // ValidEngine reports whether engine is a supported OpenCode release line.
 func ValidEngine(engine string) bool { return engine == EngineV1 || engine == EngineV2 }
 
-// SetEngine sets the profile engine. V1 is represented by an absent marker.
+// SetEngine pins the profile's engine. Both values are written: an explicit V1
+// pin has to survive a V2 binary, so "absent marker" is free to mean "follow
+// the binary".
 func (s *Store) SetEngine(name, engine string) error {
 	if !ValidEngine(engine) {
 		return fmt.Errorf("invalid engine %q (use %s or %s)", engine, EngineV1, EngineV2)
-	}
-	if engine == EngineV1 {
-		return s.dropMarker(name, engineMark)
 	}
 	return s.putMarker(name, engineMark, engine+"\n")
 }

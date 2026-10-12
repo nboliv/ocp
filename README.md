@@ -146,7 +146,7 @@ On most Linux distributions the package is already installed.
 | `ocp show <profile>` | Shows paths, data mode, default agent and counts |
 | `ocp doctor` | Diagnoses the installation and the profiles |
 | `ocp bind [profile]` | [Ties](#project-binding) the current directory to a profile (`--rm` undoes it) |
-| `ocp new <profile> --engine v1` (or `v2`) | Creates a profile for the selected release line (default: V1) |
+| `ocp new <profile> --engine v1` (or `v2`) | Creates a profile for the selected release line (default: the binary's) |
 | `ocp import <profile> --engine v1` (or `v2`) | Creates a profile from OpenCode's global config |
 | `ocp clone <source> <new> [--engine v1]` (or `v2`) | Copies a profile; inherits its engine unless overridden |
 | `ocp mv <old> <new>` | Renames a profile, carrying data and agent along |
@@ -426,12 +426,15 @@ Files without frontmatter do not break the listing — they show up as
 
 ## OpenCode V1 and V2
 
-Profiles default to V1, preserving existing launch behavior. Select V2
-explicitly; `ocp` does not choose a binary for you. Keep both binaries and pin
-one to each profile with `.ocp-bin` or `OCP_OPENCODE_BIN`:
+`ocp` runs the binary you give it and detects the release line from
+`opencode --version`; you do not have to declare it. `--engine v1|v2` pins the
+choice — useful to keep a profile on V1 while a V2 binary is the default, and
+`ocp doctor` warns when a pin contradicts the binary. Keep both binaries and
+pin one to each profile with `.ocp-bin` or `OCP_OPENCODE_BIN`:
 
 ```bash
-ocp new next --engine v2
+ocp new next                       # follows the binary in use
+ocp new legacy --engine v1         # pinned to V1 even on a V2 binary
 printf '%s\n' /path/to/opencode-v2 > "$(ocp path next)/.ocp-bin"
 ocp clone backend backend-v2 --engine v2
 ```
@@ -440,9 +443,10 @@ V1 and V2 both report their release line in `opencode --version` (major `1`
 and `2` respectively); `ocp doctor` checks the selected profile against its
 binary. The [V2 CLI docs](https://opencode.ai/v2/docs/cli) describe a shared
 background server and store its service registration under `XDG_STATE_HOME`.
-For V2 profiles, `ocp` gives that root a profile-private directory, so an
-already-running global server is not reused. The shadow HOME continues to select
-the profile's config and skill roots.
+For V2 profiles, `ocp` gives that root a profile-private directory **and** a
+private port of its own: the server's default port is fixed, so a private state
+root alone would still collide with an already-running global server. The
+shadow HOME continues to select the profile's config and skill roots.
 
 The [V2 skills docs](https://opencode.ai/v2/docs/skills) do not document
 `OPENCODE_DISABLE_EXTERNAL_SKILLS`; strict V2 launches set only the documented
@@ -460,11 +464,12 @@ inline config is left untouched. V2 plugins use a new API and are not compatible
 with V1 plugins.
 
 Compatibility research: `--standalone` starts a private server, but per-profile
-`XDG_STATE_HOME` avoids injecting a CLI flag and covers direct, activated, and
-wrapped launches. V2 docs describe the `cli.json` and service paths; they do not
-document `OPENCODE_CONFIG_DIR` or `OPENCODE_DISABLE_EXTERNAL_SKILLS`, so
-`--shared` config discovery and that strict-mode behavior are not claimed as
-verified. V2 services still share the database unless `--isolate-data` is set.
+`XDG_STATE_HOME` plus a per-profile `service.json` port covers direct, activated,
+and wrapped launches without injecting a CLI flag. V2 docs describe the `cli.json`
+and service paths; they do not document `OPENCODE_CONFIG_DIR` or
+`OPENCODE_DISABLE_EXTERNAL_SKILLS`, so `--shared` config discovery and that
+strict-mode behavior are not claimed as verified. V2 services still share the
+database unless `--isolate-data` is set.
 
 ## How the isolation works
 

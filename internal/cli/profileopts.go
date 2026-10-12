@@ -35,7 +35,7 @@ type profileOpts struct {
 func addProfileOptsFlags(cmd *cobra.Command, o *profileOpts, negatives bool) {
 	cmd.Flags().BoolVar(&o.isolateData, "isolate-data", false, dataFlagHelp)
 	cmd.Flags().BoolVar(&o.strict, "strict", false, strictFlagHelp)
-	cmd.Flags().StringVar(&o.engine, "engine", "", "OpenCode engine: v1 or v2 (default: v1)")
+	cmd.Flags().StringVar(&o.engine, "engine", "", "OpenCode engine: v1 or v2 (default: detected from the binary)")
 	if !negatives {
 		return
 	}

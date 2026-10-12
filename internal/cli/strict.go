@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 
+	"github.com/nboliv/ocp/internal/launch"
 	"github.com/nboliv/ocp/internal/profile"
 )
 
@@ -24,7 +25,7 @@ func strictLines(store *profile.Store, name string, on bool) ([]string, error) {
 		return nil, nil
 	}
 	lines := []string{"strict mode on (marker " + profile.StrictMarker + ")"}
-	if store.Engine(name) == profile.EngineV2 {
+	if launch.Engine(store, name) == profile.EngineV2 {
 		return lines, nil
 	}
 

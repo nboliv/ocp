@@ -20,6 +20,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nboliv/ocp/internal/launch"
 	"github.com/nboliv/ocp/internal/profile"
 	"github.com/nboliv/ocp/internal/sandbox"
 )
@@ -69,7 +70,7 @@ func newListView(store *profile.Store) (listView, error) {
 			Current:      n == current,
 			Strict:       store.Strict(n),
 			DataIsolated: store.DataIsolated(n),
-			Engine:       store.Engine(n),
+			Engine:       launch.Engine(store, n),
 		})
 	}
 	return listView{root: store.Root, current: current, profiles: rows}, nil
@@ -172,7 +173,7 @@ func newShowView(store *profile.Store, name string) (showView, error) {
 		dir:     dir,
 		shadow:  store.HomePath(name),
 		strict:  store.Strict(name),
-		engine:  store.Engine(name),
+		engine:  launch.Engine(store, name),
 		bin:     store.Bin(name),
 		data:    newDataView(store, name),
 		agent:   agent,

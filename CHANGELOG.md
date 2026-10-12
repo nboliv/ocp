@@ -11,6 +11,12 @@ Preparing the first public release.
 
 ### Fixed
 
+- A V2 binary is no longer silently treated as V1. The engine now follows the
+  binary unless the profile pins one with `.ocp-engine`; skipping V2 handling
+  made the profile attach to the machine-wide V2 server and inherit its global
+  agents and skills. V2 profiles also receive a private `service.json` port,
+  without which their server collides with the running global one and fails to
+  start.
 - The shadow HOME no longer links its own ancestor (`~/.config/opencode-profiles`)
   back into itself. The link made the shadow contain itself — an infinite
   symlink cycle that crashed watchers scanning `~/.config` or the home (VSCode's

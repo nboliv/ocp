@@ -369,11 +369,12 @@ func checkProfile(r *report, store *profile.Store, name string) {
 		r.fail("%s: %v", name, err)
 		return
 	}
+	engine := profileEngine(r, store, name)
 	summary := fmt.Sprintf("%s — %s", name, strings.Join(counts, ", "))
 	if store.Strict(name) {
 		summary += "; strict"
 	}
-	summary += "; engine " + store.Engine(name)
+	summary += "; engine " + engine
 
 	// The data mode is what changes the meaning of opening the profile, so it
 	// goes on the main line.
@@ -388,9 +389,8 @@ func checkProfile(r *report, store *profile.Store, name string) {
 	}
 
 	checkProfileBin(r, store, name)
-	checkProfileEngine(r, store, name)
-	checkStrictCost(r, store, name)
-	if store.Engine(name) == profile.EngineV2 {
+	checkStrictCost(r, store, name, engine)
+	if engine == profile.EngineV2 {
 		if os.Getenv(launch.EnvSharedHome) != "" {
 			r.warn("%s: V2 does not document OPENCODE_CONFIG_DIR; shared config discovery is unverified", name)
 		}
@@ -413,7 +413,11 @@ func checkProfile(r *report, store *profile.Store, name string) {
 	}
 }
 
-func checkProfileEngine(r *report, store *profile.Store, name string) {
+// profileEngine resolves the engine the profile will actually run with —
+// the pinned one when there is a marker, otherwise the binary's — and warns
+// when a pin contradicts the binary. It returns the effective engine so the
+// caller can report and act on it without resolving it twice.
+func profileEngine(r *report, store *profile.Store, name string) string {
 	marker := filepath.Join(store.Path(name), profile.EngineMarker)
 	if data, err := os.ReadFile(marker); err == nil {
 		value := strings.TrimSpace(strings.SplitN(string(data), "\n", 2)[0])
@@ -423,24 +427,30 @@ func checkProfileEngine(r *report, store *profile.Store, name string) {
 		}
 	}
 
+	pinned := store.Engine(name)
 	bin, err := launch.LookBinFor(store, name)
 	if err != nil {
-		return
+		return pinned
 	}
 	version, err := launch.OpenCodeVersion(bin)
 	if err != nil {
 		r.warn("%s: could not verify the engine for binary %s", name, bin)
-		return
+		return pinned
 	}
 	actual := launch.EngineForVersion(version)
 	if actual == "" {
 		r.warn("%s: could not identify the engine from opencode %s", name, version)
-		return
+		return pinned
 	}
-	if expected := store.Engine(name); expected != actual {
-		r.warn("%s: profile engine %s does not match binary %s (%s)", name, expected, actual, bin)
-		r.detail("choose the matching binary with %s or change the marker with --engine", profile.BinMarker)
+	if store.EnginePinned(name) && pinned != actual {
+		r.warn("%s: profile engine %s does not match binary %s (%s)", name, pinned, actual, bin)
+		r.detail("pin the matching binary with %s, or drop %s to follow the binary",
+			profile.BinMarker, profile.EngineMarker)
 	}
+	if store.EnginePinned(name) {
+		return pinned
+	}
+	return actual
 }
 
 // checkProfileBin validates the binary pinned by the profile. It goes away when
@@ -461,8 +471,8 @@ func checkProfileBin(r *report, store *profile.Store, name string) {
 
 // checkStrictCost warns when V1 strict mode turns off skills the profile itself
 // installed — the mode's only cost that is not obvious.
-func checkStrictCost(r *report, store *profile.Store, name string) {
-	if !store.Strict(name) || store.Engine(name) == profile.EngineV2 {
+func checkStrictCost(r *report, store *profile.Store, name, engine string) {
+	if !store.Strict(name) || engine == profile.EngineV2 {
 		return
 	}
 	skills, err := profile.ListAgentSkills(store.Path(name))

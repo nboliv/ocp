@@ -5,6 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nboliv/ocp/internal/launch"
 	"github.com/nboliv/ocp/internal/profile"
 )
 
@@ -145,7 +146,7 @@ func newCloneCmd(env *Env) *cobra.Command {
 				// inheriting (no flag at all, the clone's default), differing
 				// means overriding.
 				isolated, strict := env.Store.DataIsolated(src), env.Store.Strict(src)
-				engine := env.Store.Engine(src)
+				engine := launch.Engine(env.Store, src)
 				if opts.engine != "" {
 					engine = opts.engine
 				}

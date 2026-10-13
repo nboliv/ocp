@@ -153,10 +153,10 @@ Na maioria das distribuições Linux o pacote já está instalado.
 | `ocp skills add <perfil> <nome> [--from <caminho>]` | Copia uma skill global para o perfil |
 | `ocp commands <perfil>` | Lista os comandos do perfil com sua `description:` |
 | `ocp plugins <perfil>` | Lista os plugins (`.js`/`.ts`) do perfil |
-| `ocp agents rm <profile> [nome...]` | Remove agentes do perfil (`-f` pula a confirmação) |
-| `ocp skills rm <profile> [nome...]` | Remove skills do perfil (`-f` pula a confirmação) |
-| `ocp commands rm <profile> [nome...]` | Remove comandos do perfil (`-f` pula a confirmação) |
-| `ocp plugins rm <profile> [nome...]` | Remove plugins do perfil (`-f` pula a confirmação) |
+| `ocp agents rm <perfil> [nome...]` | Remove agentes do perfil (`-f` pula a confirmação) |
+| `ocp skills rm <perfil> [nome...]` | Remove skills do perfil (`-f` pula a confirmação) |
+| `ocp commands rm <perfil> [nome...]` | Remove comandos do perfil (`-f` pula a confirmação) |
+| `ocp plugins rm <perfil> [nome...]` | Remove plugins do perfil (`-f` pula a confirmação) |
 | `ocp current` | Mostra o último perfil usado |
 | `ocp path <perfil>` | Mostra o caminho absoluto do perfil |
 | `ocp completion [bash\|zsh]` | Gera o script de autocomplete |
@@ -177,7 +177,7 @@ $ ocp doctor --json | jq '.errors'
 0
 ```
 
-`ocp rm`, `ocp clear` e `ocp <kind> rm` aceitam `--dry-run`, que lista o que
+`ocp rm`, `ocp clear` e `ocp <tipo> rm` aceitam `--dry-run`, que lista o que
 seria apagado sem apagar nada — é a forma de conferir em script, onde não há
 confirmação interativa.
 
@@ -809,7 +809,7 @@ ocp rm backend                         # apaga o perfil inteiro
 
 Os nomes casam tanto com o `name:` do frontmatter quanto com o nome do arquivo.
 Se algum nome não existir, **nada é removido** e o `ocp` lista o que há
-disponível. Sem nome e com um terminal, `ocp <kind> rm` mostra um picker com os
+disponível. Sem nome e com um terminal, `ocp <tipo> rm` mostra um picker com os
 itens do perfil.
 
 Toda remoção pede confirmação; `-f` (ou `--force`) pula. Isso vale também para

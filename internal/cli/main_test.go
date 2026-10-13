@@ -47,6 +47,9 @@ type harness struct {
 	store    *profile.Store
 	launcher *fakeLauncher
 	stdin    *bytes.Buffer
+	// home is the fake real home the commands see. Empty falls back to the
+	// process's own, which the tests that do not care about global roots use.
+	home string
 }
 
 func newHarness(t *testing.T) *harness {
@@ -89,6 +92,9 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) run(args ...string) (string, error) {
 	h.t.Helper()
 	env := &Env{Store: h.store, Launcher: h.launcher}
+	if h.home != "" {
+		env.Home = func() (string, error) { return h.home, nil }
+	}
 	cmd := NewRootCmd(env)
 
 	var out bytes.Buffer

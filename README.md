@@ -157,6 +157,7 @@ On most Linux distributions the package is already installed.
 | `ocp install` | Installs the transparent `opencode` launcher |
 | `ocp agents <profile>` | Lists the profile's agents with their `description:` |
 | `ocp skills <profile>` | Lists the profile's skills with their `description:` |
+| `ocp skills add <profile> <name> [--from <path>]` | Copies a global skill into the profile |
 | `ocp commands <profile>` | Lists the profile's commands with their `description:` |
 | `ocp plugins <profile>` | Lists the profile's plugins (`.js`/`.ts`) |
 | `ocp agents rm <profile> <name>...` | Removes agents from the profile |
@@ -637,6 +638,26 @@ Two things `ocp exec` does **not** do:
   and is managed by that CLI itself
   (`ocp exec <profile> -- npx skills list -g`). `ocp clear` does not touch it
   either.
+
+### Bringing a global skill into a profile
+
+A profile does not see the machine's skills — that is the point of the
+isolation. `ocp skills add` copies one from the global roots into the profile:
+
+```console
+$ ocp skills add backend graphify
+added graphify: ~/.claude/skills/graphify -> ~/.config/opencode-profiles/backend/skills/graphify
+
+$ ocp skills backend
+graphify   Builds a knowledge graph from any input
+```
+
+The four roots a profile cannot see are searched (`~/.config/opencode`,
+`~/.opencode`, `~/.claude`, `~/.agents`). A name that exists in more than one is
+never guessed: the command lists the candidate paths and asks for
+`--from <path>`. With no name and a terminal it shows a picker. The whole
+directory is copied, and `ocp skills`, `ocp skills rm` and `ocp clear` treat it
+like any other profile skill.
 
 ### The gap: the working directory
 

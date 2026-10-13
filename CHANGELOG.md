@@ -39,6 +39,10 @@ Preparing the first public release.
 - Profile management: `new`, `import`, `clone`, `mv`, `rm`, `clear`.
 - Listings per kind (`agents`, `skills`, `commands`, `plugins`) with per-item
   removal.
+- `ocp skills add`, copying a skill from the global roots a profile cannot see
+  (`~/.config/opencode`, `~/.opencode`, `~/.claude`, `~/.agents`) into the
+  profile. A name found in more than one root always requires an explicit
+  `--from`; with no name and a terminal it shows a picker.
 - `ocp show` and `ocp doctor`, both with `--json`.
 - `ocp exec`, to run a command under a profile's shadow HOME.
 - Shell completion for bash and zsh, discovering profiles at run time.

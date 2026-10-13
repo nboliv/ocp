@@ -287,10 +287,12 @@ func scanEntry(dir string, e fs.DirEntry, k Kind) (Entry, bool) {
 	return spec.scan(scanCtx{kind: k, name: name, path: path, isDir: isDir})
 }
 
-// Remove deletes the items whose name (or file name) matches names. It returns
-// the removed paths. Names with no match become an *EntriesNotFoundError, and
-// nothing is removed in that case.
-func Remove(profileDir string, k Kind, names []string) ([]string, error) {
+// ResolveEntries matches each name against the profile's items — by frontmatter
+// name or by file name, the resolution "ocp <kind> rm" always had. A name with
+// no match makes an *EntriesNotFoundError listing what exists, and the matches
+// made by the other names are discarded with it: callers resolve everything
+// before showing, asking and deleting.
+func ResolveEntries(profileDir string, k Kind, names []string) ([]Entry, error) {
 	entries, err := List(profileDir, k)
 	if err != nil {
 		return nil, err
@@ -314,15 +316,34 @@ func Remove(profileDir string, k Kind, names []string) ([]string, error) {
 		}
 		return nil, &EntriesNotFoundError{Kind: k, Missing: missing, Available: available}
 	}
+	return targets, nil
+}
 
-	removed := make([]string, 0, len(targets))
-	for _, e := range targets {
+// RemoveEntries deletes items that were already resolved, returning the removed
+// paths. Resolution and deletion are split so a caller can show what is going
+// away before deleting anything — and so a picker's selection is deleted
+// exactly as chosen, even when two entries share a frontmatter name and the
+// name alone would match both.
+func RemoveEntries(entries []Entry) ([]string, error) {
+	removed := make([]string, 0, len(entries))
+	for _, e := range entries {
 		if err := os.RemoveAll(e.Path); err != nil {
 			return removed, fmt.Errorf("could not remove %s: %w", e.Path, err)
 		}
 		removed = append(removed, e.Path)
 	}
 	return removed, nil
+}
+
+// Remove deletes the items whose name (or file name) matches names. It returns
+// the removed paths. Names with no match become an *EntriesNotFoundError, and
+// nothing is removed in that case.
+func Remove(profileDir string, k Kind, names []string) ([]string, error) {
+	targets, err := ResolveEntries(profileDir, k, names)
+	if err != nil {
+		return nil, err
+	}
+	return RemoveEntries(targets)
 }
 
 // matchEntries matches by logical name (frontmatter) or by the file name

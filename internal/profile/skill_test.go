@@ -255,6 +255,36 @@ func TestAddSkillsForceReplaces(t *testing.T) {
 	}
 }
 
+// A backup left by an earlier failure is a recovery copy, and the destination's
+// own name is not reserved: a later --force add must disturb neither.
+func TestAddSkillsForceKeepsEarlierBackup(t *testing.T) {
+	src := globalSkill(t, filepath.Join(t.TempDir(), ".claude"), "deploy", "from the root")
+	profileDir := t.TempDir()
+	skills := filepath.Join(profileDir, SkillsDir)
+
+	// A recovery copy in the shape replaceDir actually leaves on a failed
+	// restore (<container>/skill/), and an unrelated entry at the path the
+	// fixed-backup implementation would have cleared.
+	recovery := filepath.Join(skills, ".ocp-old-previous", "skill", SkillFile)
+	twin := filepath.Join(skills, ".deploy.ocp-old", "keep.txt")
+	writeTree(t, recovery, "---\nname: deploy\n---\n\nold\n")
+	writeTree(t, twin, "do not touch\n")
+	writeTree(t, filepath.Join(skills, "deploy", SkillFile), "---\nname: deploy\n---\n\nmine\n")
+
+	if _, err := AddSkills(profileDir, []Candidate{{Name: "deploy", Dir: src}}, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, keep := range []string{recovery, twin} {
+		if _, err := os.Stat(keep); err != nil {
+			t.Errorf("a pre-existing entry was disturbed: %v", err)
+		}
+	}
+	data, _ := os.ReadFile(filepath.Join(skills, "deploy", SkillFile))
+	if !strings.Contains(string(data), "from the root") {
+		t.Errorf("the skill was not replaced: %q", data)
+	}
+}
+
 // A skill directory that is itself a symlink in the global root is copied as the
 // tree it points at, not recreated as a link back into the machine's config.
 func TestAddSkillsFollowsSymlinkedSource(t *testing.T) {

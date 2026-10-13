@@ -240,27 +240,44 @@ func AddSkills(profileDir string, candidates []Candidate, force bool) ([]AddResu
 }
 
 // replaceDir moves src into dst. An existing dst — reached only under --force —
-// is parked beside the new one under a hidden name and restored if the move
-// fails, so a failed replacement never destroys the skill the user already had.
+// is parked beside the new one under a unique hidden name and restored if the
+// move fails, so a failed replacement never destroys the skill the user already
+// had.
+//
+// The backup name is unique (a fresh MkdirTemp container) rather than derived
+// from the destination: a fixed path would have to be cleared before each
+// replacement, and clearing it would delete the recovery copy an earlier failure
+// left behind — or an unrelated entry that happened to sit there.
 func replaceDir(src, dst string) error {
-	backup := filepath.Join(filepath.Dir(dst), "."+filepath.Base(dst)+".ocp-old")
-	os.RemoveAll(backup)
+	var container string
 	if _, err := os.Stat(dst); err == nil {
-		if err := os.Rename(dst, backup); err != nil {
+		b, err := os.MkdirTemp(filepath.Dir(dst), ".ocp-old-*")
+		if err != nil {
 			return err
 		}
+		if err := os.Rename(dst, filepath.Join(b, "skill")); err != nil {
+			os.RemoveAll(b)
+			return err
+		}
+		container = b
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+
 	if err := os.Rename(src, dst); err != nil {
 		// Put the previous skill back before giving up. If even that fails, say
 		// where the old copy was parked rather than losing it silently.
-		if _, statErr := os.Stat(backup); statErr == nil {
+		if container != "" {
+			backup := filepath.Join(container, "skill")
 			if rerr := os.Rename(backup, dst); rerr != nil {
 				return fmt.Errorf("could not restore %s, kept at %s: %w", dst, backup, err)
 			}
+			os.RemoveAll(container)
 		}
 		return err
 	}
-	return os.RemoveAll(backup)
+	if container != "" {
+		return os.RemoveAll(container)
+	}
+	return nil
 }

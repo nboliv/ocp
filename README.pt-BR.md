@@ -150,6 +150,7 @@ Na maioria das distribuições Linux o pacote já está instalado.
 | `ocp install` | Instala o launcher transparente `opencode` |
 | `ocp agents <perfil>` | Lista os agentes do perfil com sua `description:` |
 | `ocp skills <perfil>` | Lista as skills do perfil com sua `description:` |
+| `ocp skills add <perfil> <nome> [--from <caminho>]` | Copia uma skill global para o perfil |
 | `ocp commands <perfil>` | Lista os comandos do perfil com sua `description:` |
 | `ocp plugins <perfil>` | Lista os plugins (`.js`/`.ts`) do perfil |
 | `ocp agents rm <perfil> <nome>...` | Remove agentes do perfil |
@@ -619,6 +620,26 @@ Duas coisas que o `ocp exec` **não** faz:
   `skills/` do perfil; o que vem do `npx skills` fica em `.agents/skills/` e é
   gerenciado pelo próprio CLI (`ocp exec <perfil> -- npx skills list -g`).
   `ocp clear` também não mexe nele.
+
+### Trazer uma skill global para um perfil
+
+Um perfil não enxerga as skills da máquina — é o objetivo do isolamento. O
+`ocp skills add` copia uma das raízes globais para o perfil:
+
+```console
+$ ocp skills add backend graphify
+added graphify: ~/.claude/skills/graphify -> ~/.config/opencode-profiles/backend/skills/graphify
+
+$ ocp skills backend
+graphify   Builds a knowledge graph from any input
+```
+
+As quatro raízes que o perfil não vê são procuradas (`~/.config/opencode`,
+`~/.opencode`, `~/.claude`, `~/.agents`). Um nome que existe em mais de uma nunca
+é adivinhado: o comando lista os caminhos candidatos e pede `--from <caminho>`.
+Sem nome e com terminal, mostra um seletor. A pasta inteira é copiada, e
+`ocp skills`, `ocp skills rm` e `ocp clear` tratam a skill como qualquer outra do
+perfil.
 
 ### A brecha: o diretório de trabalho
 

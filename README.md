@@ -160,10 +160,10 @@ On most Linux distributions the package is already installed.
 | `ocp skills add <profile> <name> [--from <path>]` | Copies a global skill into the profile |
 | `ocp commands <profile>` | Lists the profile's commands with their `description:` |
 | `ocp plugins <profile>` | Lists the profile's plugins (`.js`/`.ts`) |
-| `ocp agents rm <profile> <name>...` | Removes agents from the profile |
-| `ocp skills rm <profile> <name>...` | Removes skills from the profile |
-| `ocp commands rm <profile> <name>...` | Removes commands from the profile |
-| `ocp plugins rm <profile> <name>...` | Removes plugins from the profile |
+| `ocp agents rm <profile> [name...]` | Removes agents from the profile (`-f` skips the confirmation) |
+| `ocp skills rm <profile> [name...]` | Removes skills from the profile (`-f` skips the confirmation) |
+| `ocp commands rm <profile> [name...]` | Removes commands from the profile (`-f` skips the confirmation) |
+| `ocp plugins rm <profile> [name...]` | Removes plugins from the profile (`-f` skips the confirmation) |
 | `ocp current` | Shows the profile used last |
 | `ocp path <profile>` | Shows the profile's absolute path |
 | `ocp completion [bash\|zsh]` | Generates the autocomplete script |
@@ -185,9 +185,9 @@ $ ocp doctor --json | jq '.errors'
 0
 ```
 
-`ocp rm` and `ocp clear` accept `--dry-run`, which lists what would be deleted
-without deleting anything — it is the way to check from a script, where there is
-no interactive confirmation.
+`ocp rm`, `ocp clear` and `ocp <kind> rm` accept `--dry-run`, which lists what
+would be deleted without deleting anything — it is the way to check from a
+script, where there is no interactive confirmation.
 
 Errors go to **stderr** with a non-zero exit code. When the profile does not
 exist, `ocp` lists the available ones as a suggestion:
@@ -817,17 +817,26 @@ ocp skills rm backend deploy migrate    # removes several skills
 ocp commands rm backend commit
 ocp plugins rm backend hooks
 
+ocp skills rm backend                   # picker, then confirmation
+ocp skills rm backend deploy -f         # no questions
+ocp skills rm backend deploy --dry-run  # shows, deletes nothing
+
 ocp clear backend                       # empties agents+skills+commands+plugins
 ocp clear backend --only skills,plugins
 ocp rm backend                          # deletes the whole profile
 ```
 
 The names match both the frontmatter `name:` and the file name. If any name does
-not exist, **nothing is removed** and `ocp` lists what is available. `clear` and
-`rm` ask for confirmation; `-f` skips it. `ocp rm` also deletes the profile's
-shadow HOME.
+not exist, **nothing is removed** and `ocp` lists what is available. With no name
+and a terminal, `ocp <kind> rm` shows a picker of the profile's items.
 
-`TAB` completes the names of the profile's items:
+Every removal asks for confirmation; `-f` (or `--force`) skips it. That includes
+the flag-less form that used to delete silently, so a script must pass `-f`:
+without a terminal the confirmation reads an end of input, counts as no, and
+deletes nothing. `--dry-run` shows what would go without deleting anything.
+
+`clear` and `rm` ask for the same confirmation, and `ocp rm` also deletes the
+profile's shadow HOME. `TAB` completes the names of the profile's items:
 
 ```console
 $ ocp skills rm backend dep<TAB>

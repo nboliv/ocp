@@ -253,8 +253,12 @@ func replaceDir(src, dst string) error {
 		return err
 	}
 	if err := os.Rename(src, dst); err != nil {
+		// Put the previous skill back before giving up. If even that fails, say
+		// where the old copy was parked rather than losing it silently.
 		if _, statErr := os.Stat(backup); statErr == nil {
-			os.Rename(backup, dst)
+			if rerr := os.Rename(backup, dst); rerr != nil {
+				return fmt.Errorf("could not restore %s, kept at %s: %w", dst, backup, err)
+			}
 		}
 		return err
 	}

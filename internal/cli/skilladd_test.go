@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -213,7 +214,7 @@ func TestSkillAddDoesNotTouchRoots(t *testing.T) {
 	}
 }
 
-// homeTree fingerprints every path, mode and size under the fake home.
+// homeTree fingerprints every path, mode and byte size under the fake home.
 func homeTree(t *testing.T, dir string) string {
 	t.Helper()
 	var b strings.Builder
@@ -222,7 +223,7 @@ func homeTree(t *testing.T, dir string) string {
 			return err
 		}
 		rel, _ := filepath.Rel(dir, path)
-		b.WriteString(rel + ":" + info.Mode().String() + "\n")
+		fmt.Fprintf(&b, "%s:%s:%d\n", rel, info.Mode(), info.Size())
 		return nil
 	})
 	if err != nil {

@@ -245,6 +245,40 @@ func TestAddSkillsForceReplaces(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dest, SkillFile)); err != nil {
 		t.Errorf("the source did not replace the target: %v", err)
 	}
+	// The parked copy is cleaned up: only the one skill remains.
+	entries, err := os.ReadDir(filepath.Join(profileDir, SkillsDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "deploy" {
+		t.Errorf("--force left extra entries: %v", entries)
+	}
+}
+
+// A skill directory that is itself a symlink in the global root is copied as the
+// tree it points at, not recreated as a link back into the machine's config.
+func TestAddSkillsFollowsSymlinkedSource(t *testing.T) {
+	real := globalSkill(t, filepath.Join(t.TempDir(), ".claude"), "deploy", "Publishes")
+	link := filepath.Join(t.TempDir(), "linked-deploy")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlinks unsupported here: %v", err)
+	}
+
+	profileDir := t.TempDir()
+	if _, err := AddSkills(profileDir, []Candidate{{Name: "deploy", Dir: link}}, false); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(profileDir, SkillsDir, "deploy")
+	info, err := os.Lstat(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		t.Error("a symlinked source was copied as a symlink, not as a tree")
+	}
+	if _, err := os.Stat(filepath.Join(dest, "assets", "extra.txt")); err != nil {
+		t.Errorf("the tree was not copied: %v", err)
+	}
 }
 
 func TestAddSkillsDuplicateDestinationFails(t *testing.T) {

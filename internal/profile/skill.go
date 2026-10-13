@@ -216,22 +216,47 @@ func AddSkills(profileDir string, candidates []Candidate, force bool) ([]AddResu
 	}
 	for _, c := range pending {
 		d := dest(c)
+		// A skill directory may itself be a symlink in a global root; copy the
+		// tree it points at, not a fresh link back into the machine's config.
+		src, err := filepath.EvalSymlinks(c.Dir)
+		if err != nil {
+			return results, err
+		}
 		tmp, err := os.MkdirTemp(parent, ".ocp-add-*")
 		if err != nil {
 			return results, err
 		}
-		if err := copyDir(c.Dir, tmp); err != nil {
+		if err := copyDir(src, tmp); err != nil {
 			os.RemoveAll(tmp)
 			return results, err
 		}
-		if force {
-			os.RemoveAll(d)
-		}
-		if err := os.Rename(tmp, d); err != nil {
+		if err := replaceDir(tmp, d); err != nil {
 			os.RemoveAll(tmp)
 			return results, err
 		}
 		results = append(results, AddResult{Name: c.Name, Source: c.Dir, Dest: d})
 	}
 	return results, nil
+}
+
+// replaceDir moves src into dst. An existing dst — reached only under --force —
+// is parked beside the new one under a hidden name and restored if the move
+// fails, so a failed replacement never destroys the skill the user already had.
+func replaceDir(src, dst string) error {
+	backup := filepath.Join(filepath.Dir(dst), "."+filepath.Base(dst)+".ocp-old")
+	os.RemoveAll(backup)
+	if _, err := os.Stat(dst); err == nil {
+		if err := os.Rename(dst, backup); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := os.Rename(src, dst); err != nil {
+		if _, statErr := os.Stat(backup); statErr == nil {
+			os.Rename(backup, dst)
+		}
+		return err
+	}
+	return os.RemoveAll(backup)
 }

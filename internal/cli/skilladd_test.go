@@ -168,6 +168,20 @@ func TestSkillOptionLabels(t *testing.T) {
 	}
 }
 
+// A --from path selects one skill on its own; pairing it with a name is
+// rejected rather than silently ignoring one of them.
+func TestSkillAddFromWithNameRejected(t *testing.T) {
+	h := newHarness(t)
+	home := h.addSkillHome(t)
+	writeGlobalSkill(t, home, ".claude", "deploy", "Publishes")
+	h.mustRun("new", "backend")
+
+	path := filepath.Join(home, ".claude", "skills", "deploy")
+	if _, err := h.run("skills", "add", "backend", "deploy", "--from", path); err == nil {
+		t.Fatal("--from combined with a name should be rejected")
+	}
+}
+
 // AC-10: no name and no terminal prompts nothing and says what is available.
 func TestSkillAddNoNameNonTTY(t *testing.T) {
 	h := newHarness(t)

@@ -46,6 +46,9 @@ jobs:
           else
             curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "$version"
           fi
+          # The v2 installer appends its directory to $GITHUB_PATH, which GitHub
+          # applies only to *later* steps; add it here so this step can check.
+          export PATH="$HOME/.opencode/bin:$PATH"
           opencode --version
 
       - name: build ocp

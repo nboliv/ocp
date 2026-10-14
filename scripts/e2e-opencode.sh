@@ -54,13 +54,13 @@ major_of() {
 	printf '%s' "$1" | sed -n 's/[^0-9]*\([0-9][0-9]*\).*/\1/p'
 }
 
-# list_agents <GLOBAL|profile-name> — the engine's own agent listing.
+# The agent listing used by AC-2. Only V1 surfaces custom agents here.
 list_agents() {
-	if [ "$1" = GLOBAL ]; then
-		if [ "$engine" = v1 ]; then opencode agent list; else opencode debug agents; fi
-	else
-		if [ "$engine" = v1 ]; then "$ocp_bin" "$1" agent list; else "$ocp_bin" "$1" debug agents; fi
-	fi
+	opencode agent list
+}
+
+list_profile_agents() {
+	"$ocp_bin" "$1" agent list
 }
 
 run_assertions() {
@@ -128,22 +128,28 @@ run_assertions() {
 	*) bad "config escaped demo's shadow home: $cfg" ;;
 	esac
 
-	# AC-2: the seeded global agent is listed globally, hidden from the profile.
-	# The profile must return a non-empty list first — otherwise a failed list
-	# would look just like "the seed is absent" and pass for the wrong reason.
-	global_out=$(list_agents GLOBAL 2>/dev/null || true)
-	profile_out=$(list_agents demo 2>/dev/null || true)
-	if printf '%s\n' "$global_out" | grep -q e2e-global; then
-		ok "global sees the seeded agent"
+	# AC-2: a seeded global agent must be visible globally and hidden from the
+	# profile. Only V1 surfaces custom agents in a listing command — V2's
+	# `debug agents` returns its built-ins and ignores ~/.config/opencode/agent
+	# (observed on 2.0.27), so the positive control cannot hold there. V2's
+	# isolation is covered by AC-1's config-root assertion instead.
+	if [ "$engine" = v1 ]; then
+		global_out=$(list_agents 2>/dev/null || true)
+		profile_out=$(list_profile_agents demo 2>/dev/null || true)
+		if printf '%s\n' "$global_out" | grep -q e2e-global; then
+			ok "global sees the seeded agent"
+		else
+			bad "global run did not list the seeded agent"
+		fi
+		if ! printf '%s\n' "$profile_out" | grep -q .; then
+			bad "could not list the profile's agents"
+		elif printf '%s\n' "$profile_out" | grep -q e2e-global; then
+			bad "profile leaked the global agent"
+		else
+			ok "seeded agent hidden from the profile"
+		fi
 	else
-		bad "global run did not list the seeded agent"
-	fi
-	if ! printf '%s\n' "$profile_out" | grep -q .; then
-		bad "could not list the profile's agents"
-	elif printf '%s\n' "$profile_out" | grep -q e2e-global; then
-		bad "profile leaked the global agent"
-	else
-		ok "seeded agent hidden from the profile"
+		printf 'skip: agent visibility is V1-only (V2 does not list custom agents)\n'
 	fi
 
 	# AC-3: ocp propagates opencode's exit code.

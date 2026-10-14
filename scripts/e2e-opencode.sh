@@ -87,11 +87,18 @@ run_assertions() {
 	trap 'rm -rf "$work"' EXIT
 	export OCP_PROFILES_DIR="$work/profiles"
 	export HOME="$work/home"
-	mkdir -p "$HOME/.config/opencode/agent" "$work/cwd"
+	# Pin every XDG root into the workspace instead of inheriting one: an
+	# inherited XDG_CONFIG_HOME would both hide the seeded agent and let
+	# opencode write outside the temporary home (see ci.yml's smoke test).
+	export XDG_CONFIG_HOME="$work/home/.config"
+	export XDG_DATA_HOME="$work/home/.local/share"
+	export XDG_CACHE_HOME="$work/home/.cache"
+	export XDG_STATE_HOME="$work/home/.local/state"
+	mkdir -p "$XDG_CONFIG_HOME/opencode/agent" "$work/cwd"
 
 	# A global agent the profile must never see.
 	printf -- '---\ndescription: seeded by the ocp e2e\nmode: primary\n---\n' \
-		>"$HOME/.config/opencode/agent/e2e-global.md"
+		>"$XDG_CONFIG_HOME/opencode/agent/e2e-global.md"
 
 	# V2 lists agents through a background service; give it a port of its own so
 	# it cannot clash with the profile's (see the issue's isolation notes).
@@ -113,10 +120,12 @@ run_assertions() {
 	printf 'opencode %s (%s)\n' "$version" "$engine"
 
 	# AC-1: the profile's config root is the shadow HOME, inside the store.
+	# Pinned to `demo`'s own shadow: `.homes/*` alone would pass if `demo`
+	# resolved to some other profile's home.
 	cfg=$("$ocp_bin" demo debug paths | awk '$1 == "config" { print $2 }')
 	case "$cfg" in
-	"$OCP_PROFILES_DIR"/.homes/*) ok "config inside store ($cfg)" ;;
-	*) bad "config escaped the store: $cfg" ;;
+	"$OCP_PROFILES_DIR"/.homes/demo/*) ok "config inside store ($cfg)" ;;
+	*) bad "config escaped demo's shadow home: $cfg" ;;
 	esac
 
 	# AC-2: the seeded global agent is listed globally, hidden from the profile.

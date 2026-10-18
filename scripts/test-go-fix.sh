@@ -102,4 +102,11 @@ grep -Fxq 'fix -diff ./...' "$GOFIX_CALLS"
 (cd "$repo" && git switch -q feature && git reset -q && echo note > note.txt && git add note.txt && make -s fix-check)
 test ! -s "$GOFIX_CALLS"
 
+grep -q 'go 1\.26\.0' "$root/CONTRIBUTING.md"
+grep -q 'make fix-check' "$root/CONTRIBUTING.md"
+grep -q 'Go modernizer' "$root/CONTRIBUTING.md"
+grep -q 'pinned-action' "$root/CONTRIBUTING.md"
+grep -q 'Go 1\.26 toolchain' "$root/README.md"
+grep -q 'toolchain Go 1\.26' "$root/README.pt-BR.md"
+
 echo 'go-fix scope tests passed'

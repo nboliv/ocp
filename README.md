@@ -54,7 +54,9 @@ accounts — work and personal on the same machine — a profile can ask for
 
 ## Installation
 
-Requires **Go 1.22+** (the build uses `CGO_ENABLED=0`, with no C dependencies).
+Requires **Go 1.22+**. The module declares `go 1.26.0`, so Go automatically
+selects the Go 1.26 toolchain (the build uses `CGO_ENABLED=0`, with no C
+dependencies).
 
 ### Via `go install`
 

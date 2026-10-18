@@ -15,8 +15,9 @@ be handled.
 
 ## Getting set up
 
-Requires **Go 1.22+**. The build uses `CGO_ENABLED=0`, so there is no C
-toolchain to install.
+Requires **Go 1.22+**. The module declares `go 1.26.0`, so Go automatically
+selects the Go 1.26 toolchain for module commands. The build uses
+`CGO_ENABLED=0`, so there is no C toolchain to install.
 
 ```bash
 git clone https://github.com/nboliv/ocp.git
@@ -36,7 +37,13 @@ Enable the hooks once:
 git config core.hooksPath .githooks
 ```
 
-Before each commit, the pre-commit hook runs `make test`. Before each push, the pre-push hook runs `make install` from the current worktree. A failed command blocks the commit or push.
+Before each commit, the pre-commit hook runs `make fix` and then `make test`.
+On a feature branch, `make fix` applies modernizers only to packages containing
+staged Go files; on `master`, it checks the whole module. Rewritten files are
+restaged, but the hook refuses to rewrite a file with unstaged edits. Run
+`make fix` directly to apply modernizers or `make fix-check` to check without
+editing. Before each push, the pre-push hook runs `make install` from the current
+worktree. A failed command blocks the commit or push.
 
 ## Before opening a pull request
 
@@ -44,12 +51,15 @@ Run what CI runs:
 
 ```bash
 make lint
+make fix-check
 go test -race -shuffle=on -count=2 ./...
 go build -trimpath -buildvcs=false ./...
 go mod tidy
 ```
 
-CI additionally checks module consistency, runs `staticcheck` and
+CI checks Go modernizers in packages changed by a pull request (and across the
+whole module on pushes to `master`). It additionally checks module consistency,
+runs `staticcheck` and
 `govulncheck`, enforces at least 70% test coverage, builds on Linux and macOS,
 and cross-compiles for `darwin/linux` on `amd64/arm64` (`make release`). The
 release workflow repeats the formatting, vet, build, race and vulnerability
@@ -87,7 +97,8 @@ change — never revert to `@latest` or a tag reference.
 Required CI checks must be enabled in GitHub branch protection for `master`
 (repository setting; it cannot be expressed in the workflow files). The
 repository should require the Linux and macOS test jobs, `staticcheck`,
-`govulncheck`, module consistency, and cross-build checks before merging.
+`govulncheck`, module consistency, cross-build, Go modernizer, and pinned-action
+checks before merging.
 
 ## Conventions
 

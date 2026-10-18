@@ -99,8 +99,45 @@ grep -Fxq 'fix ./...' "$GOFIX_CALLS"
 grep -Fxq 'fix -diff ./...' "$GOFIX_CALLS"
 
 : > "$GOFIX_CALLS"
-(cd "$repo" && git switch -q feature && git reset -q && echo note > note.txt && git add note.txt && make -s fix-check)
+(cd "$repo" && git switch -q feature && git reset -q)
+if (cd "$repo" && FAKE_PENDING_PACKAGE=./pkg-a make -s fix-check); then
+	echo 'expected a committed branch change with pending fixes to fail fix-check' >&2
+	exit 1
+fi
+grep -Fxq 'fix -diff ./pkg-a' "$GOFIX_CALLS"
+
+: > "$GOFIX_CALLS"
+(cd "$repo" && make -s fix)
 test ! -s "$GOFIX_CALLS"
+
+: > "$GOFIX_CALLS"
+(cd "$repo" && git switch -q master && git switch -qc empty-branch && echo note > note.txt && git add note.txt && make -s fix-check)
+test ! -s "$GOFIX_CALLS"
+
+(cd "$repo" && git switch -q master)
+mkdir -p "$repo/pkg-e"
+printf 'package e\n' > "$repo/pkg-e/e.go"
+printf 'package e\n' > "$repo/pkg-e/e2.go"
+git -C "$repo" add pkg-e
+git -C "$repo" commit -qm 'add package e'
+git -C "$repo" update-ref refs/remotes/origin/master HEAD
+git -C "$repo" switch -qc deletion-only
+git -C "$repo" rm -q pkg-e/e2.go
+
+: > "$GOFIX_CALLS"
+if (cd "$repo" && FAKE_PENDING_PACKAGE=./pkg-e make -s fix-check); then
+	echo 'expected a deletion-only change to check the surviving package' >&2
+	exit 1
+fi
+grep -Fxq 'fix -diff ./pkg-e' "$GOFIX_CALLS"
+
+git -C "$repo" rm -qr pkg-e
+: > "$GOFIX_CALLS"
+(cd "$repo" && FAKE_PENDING_PACKAGE=./pkg-e make -s fix-check)
+if grep -q 'pkg-e' "$GOFIX_CALLS"; then
+	echo 'a fully deleted package should be skipped' >&2
+	exit 1
+fi
 
 grep -q 'go 1\.26\.0' "$root/CONTRIBUTING.md"
 grep -q 'make fix-check' "$root/CONTRIBUTING.md"

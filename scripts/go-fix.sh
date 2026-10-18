@@ -16,14 +16,21 @@ cd "$root"
 scope=staged
 if [[ ${GITHUB_EVENT_NAME:-} == pull_request ]]; then
 	base=$(git merge-base origin/master HEAD) || fail "cannot find merge-base with origin/master; fetch full history"
-	changed=$(git diff --no-renames --name-only --diff-filter=ACM "$base" HEAD -- '*.go') || fail "cannot list pull request changes"
+	changed=$(git diff --no-renames --name-only --diff-filter=ACMRD "$base" HEAD -- '*.go') || fail "cannot list pull request changes"
 	scope=diff
 elif [[ ${GITHUB_EVENT_NAME:-} == push && ${GITHUB_REF:-} == refs/heads/master ]] ||
 	[[ ${GITHUB_EVENT_NAME:-} != pull_request && $(git branch --show-current) == master ]]; then
 	packages=(./...)
 	scope=all
 else
-	changed=$(git diff --cached --no-renames --name-only --diff-filter=ACM -- '*.go') || fail "cannot list staged changes"
+	changed=$(git diff --cached --no-renames --name-only --diff-filter=ACMRD -- '*.go') || fail "cannot list staged changes"
+	# A staged-only scope reports success once the change is committed, so check
+	# also covers the branch's merge-base range. Apply keeps the staged scope: it
+	# restages what the commit touches and must not rewrite committed files.
+	if [[ $mode == check ]] && base=$(git merge-base origin/master HEAD 2>/dev/null); then
+		branch_changed=$(git diff --no-renames --name-only --diff-filter=ACMRD "$base" HEAD -- '*.go') || fail "cannot list branch changes"
+		changed=$(printf '%s\n%s\n' "$changed" "$branch_changed" | sort -u)
+	fi
 fi
 
 if [[ $scope != staged && $scope != diff ]]; then
@@ -40,7 +47,10 @@ else
 	done | sort -u)
 	packages=()
 	while IFS= read -r dir; do
-		[[ -n $dir ]] && packages+=("./$dir")
+		[[ -n $dir ]] || continue
+		# A deletion can leave no package behind; `go fix` fails on a dir with no Go files.
+		ls "$dir"/*.go >/dev/null 2>&1 || continue
+		packages+=("./$dir")
 	done <<< "$dirs"
 	((${#packages[@]})) || { echo "go-fix: no changed Go packages"; exit 0; }
 fi

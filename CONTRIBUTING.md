@@ -39,8 +39,9 @@ git config core.hooksPath .githooks
 
 Before each commit, the pre-commit hook runs `make fix` and then `make test`.
 On a feature branch, `make fix` applies modernizers only to packages containing
-staged Go files; on `master`, it checks the whole module. Rewritten files are
-restaged, but the hook refuses to rewrite a file with unstaged edits. Run
+staged Go files, while `make fix-check` covers every package changed on the
+branch, committed or staged; on `master`, both check the whole module. Rewritten
+files are restaged, but the hook refuses to rewrite a file with unstaged edits. Run
 `make fix` directly to apply modernizers or `make fix-check` to check without
 editing. Before each push, the pre-push hook runs `make install` from the current
 worktree. A failed command blocks the commit or push.

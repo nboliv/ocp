@@ -1,0 +1,73 @@
+name: E2E
+
+on:
+  pull_request:
+  schedule:
+    # Nightly against master. Its only job is to catch upstream drift: the same
+    # assertions run against the floating `latest` of each opencode line, so a
+    # change in how opencode reads configuration turns into a red run instead of
+    # a surprise. See scripts/e2e-opencode.sh.
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: e2e (${{ matrix.engine }} / linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The opencode version is the axis that drifts (V1 `agent list` vs V2
+        # `debug agents`); the OS is not, so Linux carries every pull request.
+        engine: [v1, v2]
+    steps: &e2e_steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: install opencode
+        # Pinned for a pull request, `latest` for the nightly canary. The
+        # version and the install channel both come from the script, so the
+        # pins live in one place.
+        run: |
+          set -eu
+          version=$(./scripts/e2e-opencode.sh version "${{ matrix.engine }}" "${{ github.event_name }}")
+          if [ "${{ matrix.engine }}" = v1 ]; then
+            npm install -g "opencode-ai@$version"
+          elif [ "$version" = latest ]; then
+            curl -fsSL https://opencode.ai/v2/install | bash
+          else
+            curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "$version"
+          fi
+          # The v2 installer appends its directory to $GITHUB_PATH, which GitHub
+          # applies only to *later* steps; add it here so this step can check.
+          export PATH="$HOME/.opencode/bin:$PATH"
+          opencode --version
+
+      - name: build ocp
+        run: go build -trimpath -buildvcs=false -o ocp ./cmd/ocp
+
+      - name: e2e
+        env:
+          OCP_BIN: ${{ github.workspace }}/ocp
+        run: ./scripts/e2e-opencode.sh assert
+
+  macos:
+    name: e2e (${{ matrix.engine }} / macos)
+    # macOS is exercised on the nightly run only, where its minutes are worth
+    # the extra symlink/exec coverage. Pull requests stay on Linux.
+    if: github.event_name == 'schedule'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [v1, v2]
+    steps: *e2e_steps

@@ -27,6 +27,7 @@ type profileOpts struct {
 	shareData   bool
 	strict      bool
 	noStrict    bool
+	engine      string
 }
 
 // addProfileOptsFlags hangs the profile option flags. negatives enables the
@@ -34,6 +35,7 @@ type profileOpts struct {
 func addProfileOptsFlags(cmd *cobra.Command, o *profileOpts, negatives bool) {
 	cmd.Flags().BoolVar(&o.isolateData, "isolate-data", false, dataFlagHelp)
 	cmd.Flags().BoolVar(&o.strict, "strict", false, strictFlagHelp)
+	cmd.Flags().StringVar(&o.engine, "engine", "", "OpenCode engine: v1 or v2 (default: detected from the binary)")
 	if !negatives {
 		return
 	}
@@ -45,6 +47,9 @@ func addProfileOptsFlags(cmd *cobra.Command, o *profileOpts, negatives bool) {
 
 // validate rejects the combinations that contradict each other.
 func (o profileOpts) validate() error {
+	if o.engine != "" && !profile.ValidEngine(o.engine) {
+		return fmt.Errorf("invalid --engine %q (use %s or %s)", o.engine, profile.EngineV1, profile.EngineV2)
+	}
 	if o.isolateData && o.shareData {
 		return fmt.Errorf("--isolate-data and --share-data contradict each other")
 	}
@@ -66,6 +71,12 @@ func (o profileOpts) validate() error {
 // source decided.
 func (o profileOpts) apply(store *profile.Store, name, credSrc string) ([]string, error) {
 	var lines []string
+	if o.engine != "" {
+		if err := store.SetEngine(name, o.engine); err != nil {
+			return nil, err
+		}
+		lines = append(lines, "engine "+o.engine)
+	}
 
 	switch {
 	case o.shareData:

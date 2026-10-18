@@ -148,6 +148,23 @@ func TestDoctorWarnsWhenOpenCodeVersionCannotBeDetermined(t *testing.T) {
 	}
 }
 
+func TestDoctorReportsEngineBinaryMismatch(t *testing.T) {
+	fakeDataHome(t)
+	h := newHarness(t)
+	h.mustRun("new", "backend", "--engine", profile.EngineV2)
+	bin := filepath.Join(t.TempDir(), "opencode")
+	writeExecutable(t, bin, "#!/bin/sh\nprintf 'opencode 1.18.10\\n'\n")
+	t.Setenv(launch.EnvBin, bin)
+
+	out := h.mustRun("doctor")
+	if !strings.Contains(out, "profile engine v2 does not match binary v1") {
+		t.Errorf("doctor = %q, want an engine/binary mismatch warning", out)
+	}
+	if !strings.Contains(out, "V2 sessions and database remain shared") {
+		t.Errorf("doctor = %q, want the shared-data caveat", out)
+	}
+}
+
 func writeExecutable(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {

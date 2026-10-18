@@ -122,6 +122,7 @@ func runRoot(cmd *cobra.Command, env *Env, args []string) error {
 		break
 	}
 
+	opts.WindowTitle = rename
 	var name string
 	var rest []string
 	if len(args) == 0 {
@@ -146,6 +147,18 @@ func runRoot(cmd *cobra.Command, env *Env, args []string) error {
 	bin, err := launch.LookBinFor(env.Store, name)
 	if err != nil {
 		return err
+	}
+	// Resolve the engine once, from the binary that will actually run: a V2
+	// binary without a pin must not be treated as V1. Skipping V2 handling
+	// would let the machine-wide V2 server serve the profile the global
+	// agents and skills. "ocp doctor" reports a pin that contradicts the
+	// binary.
+	opts.Engine = launch.EngineFor(env.Store, name, bin)
+	if opts.Shared && opts.Engine == profile.EngineV2 {
+		fmt.Fprintln(cmd.ErrOrStderr(), "ocp: warning: V2 does not document OPENCODE_CONFIG_DIR; --shared config discovery is unverified")
+		if opts.StrictFor(env.Store, name) {
+			fmt.Fprintln(cmd.ErrOrStderr(), "ocp: warning: V2 does not document external-skill suppression; global skills may remain visible with --shared")
+		}
 	}
 	envVars, err := launch.Environ(env.Store, name, dir, env.RealHome(), opts)
 	if err != nil {

@@ -3,7 +3,9 @@ package cli
 import (
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -209,7 +211,11 @@ func checkOpenCodeVersion(_ *checkCtx, r *report) {
 		return
 	}
 	if launch.NewerThanVerified(version) {
-		r.warn("opencode %s newer than the last verified (%s) — isolation behaviour unverified", version, "1.18.5")
+		if launch.EngineForVersion(version) == profile.EngineV2 {
+			r.warn("opencode %s newer than the last verified V1 (%s) — V2 isolation has not had manual acceptance testing", version, "1.18.5")
+		} else {
+			r.warn("opencode %s newer than the last verified (%s) — isolation behaviour unverified", version, "1.18.5")
+		}
 		return
 	}
 	r.ok("opencode %s at %s", version, bin)
@@ -363,10 +369,12 @@ func checkProfile(r *report, store *profile.Store, name string) {
 		r.fail("%s: %v", name, err)
 		return
 	}
+	engine := profileEngine(r, store, name)
 	summary := fmt.Sprintf("%s — %s", name, strings.Join(counts, ", "))
 	if store.Strict(name) {
 		summary += "; strict"
 	}
+	summary += "; engine " + engine
 
 	// The data mode is what changes the meaning of opening the profile, so it
 	// goes on the main line.
@@ -381,12 +389,68 @@ func checkProfile(r *report, store *profile.Store, name string) {
 	}
 
 	checkProfileBin(r, store, name)
-	checkStrictCost(r, store, name)
+	checkStrictCost(r, store, name, engine)
+	if engine == profile.EngineV2 {
+		if os.Getenv(launch.EnvSharedHome) != "" {
+			r.warn("%s: V2 does not document OPENCODE_CONFIG_DIR; shared config discovery is unverified", name)
+		}
+		if !store.DataIsolated(name) {
+			r.warn("%s: V2 sessions and database remain shared", name)
+			r.detail("use --isolate-data to separate them")
+		}
+		if store.Strict(name) || os.Getenv(launch.EnvStrict) != "" {
+			r.warn("%s: V2 does not document OPENCODE_DISABLE_EXTERNAL_SKILLS", name)
+			r.detail("strict mode only sets the documented project-config suppression variable")
+			if os.Getenv(launch.EnvSharedHome) != "" {
+				r.detail("global skill roots remain visible with shared HOME")
+			}
+		}
+	}
 
 	if link := sandbox.LinkTarget(store.HomePath(name)); link != "" && link != dir {
 		r.warn("%s: the shadow HOME points at %s", name, link)
 		r.detail("it will be fixed on the next launch")
 	}
+}
+
+// profileEngine resolves the engine the profile will actually run with —
+// the pinned one when there is a marker, otherwise the binary's — and warns
+// when a pin contradicts the binary. It returns the effective engine so the
+// caller can report and act on it without resolving it twice.
+func profileEngine(r *report, store *profile.Store, name string) string {
+	marker := filepath.Join(store.Path(name), profile.EngineMarker)
+	if data, err := os.ReadFile(marker); err == nil {
+		value := strings.TrimSpace(strings.SplitN(string(data), "\n", 2)[0])
+		if !profile.ValidEngine(value) {
+			r.warn("%s: invalid %s value %q; defaulting to v1", name, profile.EngineMarker, value)
+			r.detail("set it with: ocp new/clone/import --engine v1|v2")
+		}
+	}
+
+	pinned := store.Engine(name)
+	bin, err := launch.LookBinFor(store, name)
+	if err != nil {
+		return pinned
+	}
+	version, err := launch.OpenCodeVersion(bin)
+	if err != nil {
+		r.warn("%s: could not verify the engine for binary %s", name, bin)
+		return pinned
+	}
+	actual := launch.EngineForVersion(version)
+	if actual == "" {
+		r.warn("%s: could not identify the engine from opencode %s", name, version)
+		return pinned
+	}
+	if store.EnginePinned(name) && pinned != actual {
+		r.warn("%s: profile engine %s does not match binary %s (%s)", name, pinned, actual, bin)
+		r.detail("pin the matching binary with %s, or drop %s to follow the binary",
+			profile.BinMarker, profile.EngineMarker)
+	}
+	if store.EnginePinned(name) {
+		return pinned
+	}
+	return actual
 }
 
 // checkProfileBin validates the binary pinned by the profile. It goes away when
@@ -405,10 +469,10 @@ func checkProfileBin(r *report, store *profile.Store, name string) {
 	r.ok("%s: binary of its own at %s", name, bin)
 }
 
-// checkStrictCost warns when strict mode is turning off skills the profile
-// itself installed — the mode's only cost that is not obvious.
-func checkStrictCost(r *report, store *profile.Store, name string) {
-	if !store.Strict(name) {
+// checkStrictCost warns when V1 strict mode turns off skills the profile itself
+// installed — the mode's only cost that is not obvious.
+func checkStrictCost(r *report, store *profile.Store, name, engine string) {
+	if !store.Strict(name) || engine == profile.EngineV2 {
 		return
 	}
 	skills, err := profile.ListAgentSkills(store.Path(name))

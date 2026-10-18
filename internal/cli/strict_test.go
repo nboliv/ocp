@@ -76,6 +76,63 @@ func TestStrictModeAppliesInSharedMode(t *testing.T) {
 	}
 }
 
+func TestV2UsesPrivateStateAndEngineSpecificStrictEnv(t *testing.T) {
+	h := newHarness(t)
+	h.mustRun("new", "backend", "--engine", profile.EngineV2, "--strict")
+	h.mustRun("backend")
+
+	if got := h.launcher.envValue("XDG_STATE_HOME"); got != h.store.StatePath("backend") {
+		t.Errorf("XDG_STATE_HOME = %q, want private state %q", got, h.store.StatePath("backend"))
+	}
+	if got := h.launcher.envValue("OPENCODE_DISABLE_PROJECT_CONFIG"); got != "1" {
+		t.Errorf("OPENCODE_DISABLE_PROJECT_CONFIG = %q, want 1", got)
+	}
+	if got := h.launcher.envValue("OPENCODE_DISABLE_EXTERNAL_SKILLS"); got != "" {
+		t.Errorf("V2 set undocumented OPENCODE_DISABLE_EXTERNAL_SKILLS = %q", got)
+	}
+	if got := h.launcher.envValue("OPENCODE_CLI_CONFIG_CONTENT"); got != `{"terminal":{"title":false}}` {
+		t.Errorf("V2 inline CLI config = %q, want terminal title disabled", got)
+	}
+}
+
+func TestV2NoRenameLeavesTerminalTitleAlone(t *testing.T) {
+	h := newHarness(t)
+	h.mustRun("new", "backend", "--engine", profile.EngineV2)
+	h.mustRun("--no-rename", "backend")
+	if got := h.launcher.envValue("OPENCODE_CLI_CONFIG_CONTENT"); got != "" {
+		t.Errorf("V2 inline CLI config = %q, want unset with --no-rename", got)
+	}
+}
+
+func TestV2PreservesCallerInlineCLIConfig(t *testing.T) {
+	h := newHarness(t)
+	content := `{"tabs":{"mode":"off"}}`
+	t.Setenv("OPENCODE_CLI_CONFIG_CONTENT", content)
+	h.mustRun("new", "backend", "--engine", profile.EngineV2)
+	h.mustRun("backend")
+	if got := h.launcher.envValue("OPENCODE_CLI_CONFIG_CONTENT"); got != content {
+		t.Errorf("caller inline CLI config = %q, want preserved %q", got, content)
+	}
+}
+
+func TestV2SharedModeKeepsPrivateStateAndWarnsAboutConfigDir(t *testing.T) {
+	h := newHarness(t)
+	h.mustRun("new", "backend", "--engine", profile.EngineV2, "--strict")
+	out := h.mustRun("--shared", "backend")
+	if got := h.launcher.envValue("XDG_STATE_HOME"); got != h.store.StatePath("backend") {
+		t.Errorf("shared V2 XDG_STATE_HOME = %q", got)
+	}
+	if got := h.launcher.envValue(profile.EnvConfigDir); got != h.store.Path("backend") {
+		t.Errorf("OPENCODE_CONFIG_DIR = %q", got)
+	}
+	if !strings.Contains(out, "V2 does not document OPENCODE_CONFIG_DIR") {
+		t.Errorf("shared V2 launch missing compatibility warning: %q", out)
+	}
+	if !strings.Contains(out, "global skills may remain visible") {
+		t.Errorf("shared strict V2 launch missing skill-isolation warning: %q", out)
+	}
+}
+
 func TestNewStrictWarnsAboutSkillsInAgents(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")

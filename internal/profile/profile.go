@@ -49,7 +49,7 @@ const (
 // Permissions for the files and directories ocp creates.
 //
 // privatePerm applies to what belongs to the user and to nobody else: the
-// shadow HOME and the isolated data, where the credentials live.
+// shadow HOME, private V2 service state and isolated data with credentials.
 const (
 	dirPerm     = 0o755
 	privatePerm = 0o700
@@ -143,6 +143,11 @@ func (s *Store) Path(name string) string {
 // HomePath returns the path of the shadow HOME used to isolate the profile.
 func (s *Store) HomePath(name string) string {
 	return filepath.Join(s.Root, homesDir, name)
+}
+
+// StatePath returns the private service-state root used by V2 profiles.
+func (s *Store) StatePath(name string) string {
+	return filepath.Join(s.HomePath(name), ".ocp-state")
 }
 
 // List returns the names of the existing profiles, in alphabetical order.
@@ -369,8 +374,8 @@ func (s *Store) Delete(name string) (string, error) {
 	if err := os.RemoveAll(dir); err != nil {
 		return "", fmt.Errorf("could not remove %s: %w", dir, err)
 	}
-	// The shadow HOME holds only symlinks; removing it does not touch the real
-	// home.
+	// The shadow holds links and private V2 service state; removing it does not
+	// touch the real home.
 	if err := os.RemoveAll(s.HomePath(name)); err != nil {
 		return "", fmt.Errorf("could not remove the shadow HOME: %w", err)
 	}

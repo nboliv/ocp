@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/nboliv/ocp/internal/profile"
 	"github.com/nboliv/ocp/internal/sandbox"
@@ -33,6 +34,13 @@ type Options struct {
 	// configuration OpenCode would find walking up from the cwd. It adds to the
 	// profile marker, never replaces it.
 	Strict bool
+	// WindowTitle disables V2's own title updates when ocp is assigning a
+	// profile title before launch.
+	WindowTitle bool
+	// Engine is the profile's resolved engine, so that a caller which already
+	// resolved it (and warned about a pinned mismatch) does not resolve it
+	// twice. Empty means "resolve it here".
+	Engine string
 }
 
 // OptionsFromEnv returns the options enabled by environment variable, which the
@@ -50,22 +58,79 @@ func (o Options) StrictFor(store *profile.Store, name string) bool {
 	return o.Strict || store.Strict(name)
 }
 
+// EngineFor resolves a profile's engine from the binary at bin. An explicit
+// .ocp-engine marker wins; without one the engine follows the binary, so a V2
+// binary is not silently treated as V1.
+//
+// The distinction matters on OpenCode V2, where the configuration is loaded by
+// a background server: treating a V2 profile as V1 skips the private service
+// state and lets the machine-wide server serve the profile its global agents,
+// skills and plugins. An empty or unreadable binary keeps the pinned default.
+func EngineFor(store *profile.Store, name, bin string) string {
+	if store.EnginePinned(name) || bin == "" {
+		return store.Engine(name)
+	}
+	version, err := OpenCodeVersion(bin)
+	if err != nil {
+		return store.Engine(name)
+	}
+	if detected := EngineForVersion(version); detected != "" {
+		return detected
+	}
+	return store.Engine(name)
+}
+
+// Engine resolves a profile's engine, looking up the binary when needed.
+func Engine(store *profile.Store, name string) string {
+	bin, err := LookBinFor(store, name)
+	if err != nil {
+		return store.Engine(name)
+	}
+	return EngineFor(store, name, bin)
+}
+
+// DefaultEngine resolves the engine of the binary ocp runs by default, for
+// callers with no profile yet (the creation forms). It falls back to V1 when
+// the binary is missing or its version is unreadable.
+func DefaultEngine() string {
+	bin, err := LookBin()
+	if err != nil {
+		return profile.EngineV1
+	}
+	version, err := OpenCodeVersion(bin)
+	if err != nil {
+		return profile.EngineV1
+	}
+	if detected := EngineForVersion(version); detected != "" {
+		return detected
+	}
+	return profile.EngineV1
+}
+
 // Environ builds the environment opencode will be run with.
 //
 // In isolated mode (the default) it builds a shadow HOME: only the profile is
 // seen as OpenCode configuration, and global agents/skills/plugins are left
-// out. In shared mode it only sets OPENCODE_CONFIG_DIR, which adds the profile
-// to the global configuration instead of replacing it.
+// out. In shared mode it adds OPENCODE_CONFIG_DIR instead of replacing global
+// config. V2 also gets a private service-state root in either mode.
 func Environ(store *profile.Store, name, profileDir, realHome string, opts Options) ([]string, error) {
 	// OPENCODE_PROFILE changes nothing in OpenCode: it is there so the profile
 	// can identify itself in plugins, statuslines and the shell prompt.
 	base := xdg.Set(os.Environ(), profile.EnvProfile, name)
 
+	// The engine decides how much V2 handling applies; resolve it once. A V2
+	// binary without a pin must not be treated as V1, or the profile would
+	// attach to the machine-wide V2 server and inherit its global config.
+	engine := opts.Engine
+	if engine == "" {
+		engine = Engine(store, name)
+	}
+
 	// Strict mode is orthogonal to the shadow HOME: one closes what OpenCode
 	// looks for starting at $HOME, the other what it looks for walking up from
 	// the cwd. That is why it applies in both modes.
 	if opts.StrictFor(store, name) {
-		for _, v := range profile.StrictEnv {
+		for _, v := range profile.StrictEnvFor(engine) {
 			base = xdg.Set(base, v.Key, v.Value)
 		}
 	}
@@ -86,6 +151,9 @@ func Environ(store *profile.Store, name, profileDir, realHome string, opts Optio
 		if dataHome != "" {
 			base = xdg.Set(base, xdg.DataHome, dataHome)
 		}
+		if err := configureV2(engine, store, name, &base, opts.WindowTitle); err != nil {
+			return nil, err
+		}
 		return base, nil
 	}
 
@@ -99,7 +167,32 @@ func Environ(store *profile.Store, name, profileDir, realHome string, opts Optio
 	// OPENCODE_CONFIG_DIR is left out on purpose: inside the sandbox the
 	// profile already *is* ~/.config/opencode, and setting it again would make
 	// OpenCode load the same directory twice.
-	return home.Env(base, realHome, dataHome), nil
+	base = home.Env(base, realHome, dataHome)
+	if err := configureV2(engine, store, name, &base, opts.WindowTitle); err != nil {
+		return nil, err
+	}
+	return base, nil
+}
+
+func configureV2(engine string, store *profile.Store, name string, env *[]string, windowTitle bool) error {
+	if engine != profile.EngineV2 {
+		return nil
+	}
+	// The private state root stops the client from reusing the machine-wide
+	// server, but not from colliding on its fixed port: the profile also needs
+	// a port of its own, or its server fails to start.
+	if err := store.EnsureServicePort(name, ServicePort(name)); err != nil {
+		return err
+	}
+	stateHome := store.StatePath(name)
+	if err := os.MkdirAll(stateHome, 0o700); err != nil {
+		return fmt.Errorf("could not create V2 service state directory: %w", err)
+	}
+	*env = xdg.Set(*env, xdg.StateHome, filepath.Clean(stateHome))
+	if windowTitle && xdg.Lookup(*env, "OPENCODE_CLI_CONFIG_CONTENT") == "" {
+		*env = xdg.Set(*env, "OPENCODE_CLI_CONFIG_CONTENT", `{"terminal":{"title":false}}`)
+	}
+	return nil
 }
 
 // WarnCwdLeak warns on w when the working directory makes OpenCode scan the

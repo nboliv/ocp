@@ -1,6 +1,6 @@
 package profile
 
-// Per-profile options: strict mode and a binary of its own. The marker-file
+// Per-profile options: strict mode, a binary and engine of their own. The marker-file
 // mechanism lives in marker.go; here is what each option means and what it
 // costs.
 
@@ -21,6 +21,11 @@ const (
 	// BinMarker holds the path of an opencode binary belonging to this profile
 	// alone.
 	BinMarker = ".ocp-bin"
+	// EngineMarker selects the OpenCode release line for this profile.
+	EngineMarker = ".ocp-engine"
+
+	EngineV1 = "v1"
+	EngineV2 = "v2"
 )
 
 // strictMark turns strict mode on; binMark holds the profile's binary. One is a
@@ -38,25 +43,32 @@ var (
 		on:   "pin the profile binary",
 		off:  "unpin the profile binary",
 	}
+	engineMark = marker{
+		file: EngineMarker,
+		on:   "set the profile engine",
+		off:  "reset the profile engine",
+	}
 )
 
 // strictText returns the contents of .ocp-strict. Nobody reads it: it exists to
 // explain the file to whoever finds it in the profile.
 //
-// The list of variables is generated from StrictEnv rather than written by
+// The engine-specific variables are generated from StrictEnvFor rather than written by
 // hand, so that the explanation cannot drift from what the launch actually
 // sets.
 func strictText() string {
 	var b strings.Builder
 	b.WriteString("Profile in strict mode.\n\nocp opens this profile with:\n")
-	for _, v := range StrictEnv {
-		fmt.Fprintf(&b, "  %-34s   %s\n", v.Key+"="+v.Value, v.Note)
+	for _, engine := range []string{EngineV1, EngineV2} {
+		fmt.Fprintf(&b, "  %s:\n", engine)
+		for _, v := range StrictEnvFor(engine) {
+			fmt.Fprintf(&b, "    %-32s   %s\n", v.Key+"="+v.Value, v.Note)
+		}
 	}
 	b.WriteString(`
-With that, the profile sees only its own configuration, even when opencode is
-opened from a directory that reaches the real home. The cost is that the skills
-installed under <profile>/.agents (via "npx skills") stop loading too, and
-project configuration no longer applies.
+V1 also disables the profile's .agents skills in strict mode. V2 only sets the
+documented project-config suppression variable; external skill suppression is
+not documented for that engine.
 
 This file is what turns the mode on. Delete it to go back to the default.
 `)
@@ -79,7 +91,7 @@ type StrictVar struct {
 	Note  string
 }
 
-// StrictEnv are the variables strict mode adds to the launch.
+// StrictEnv are the V1 variables strict mode adds to the launch.
 //
 // Measured on opencode 1.18.10, opening from a directory inside the home with
 // no git repository above it (the worst case): 37 skills loaded without them, 2
@@ -89,14 +101,24 @@ var StrictEnv = []StrictVar{
 	{"OPENCODE_DISABLE_PROJECT_CONFIG", "1", "ignores the project's .opencode/"},
 }
 
+// StrictEnvFor returns strict-mode variables supported by the selected engine.
+// V2 documents project-config suppression but not the V1 external-skills flag;
+// global compatibility skill roots are absent from the default shadow HOME.
+func StrictEnvFor(engine string) []StrictVar {
+	if engine == EngineV2 {
+		return []StrictVar{{"OPENCODE_DISABLE_PROJECT_CONFIG", "1", "ignores project configuration"}}
+	}
+	return StrictEnv
+}
+
 // AgentsSkillsDir is where "npx skills -g" installs inside a profile, because
 // the shadow HOME points ~/.agents there.
 var AgentsSkillsDir = filepath.Join(".agents", "skills")
 
 // ListAgentSkills returns the names of the skills installed in
 // <profile>/.agents/skills. They do not show up in "ocp skills" — they are
-// managed by the CLI that installed them — but strict mode turns them off along
-// with the external ones, and so they have to be countable.
+// managed by the CLI that installed them — but strict mode turns them off in
+// V1, and so they have to be countable there.
 func ListAgentSkills(profileDir string) ([]string, error) {
 	dir := filepath.Join(profileDir, AgentsSkillsDir)
 	entries, err := os.ReadDir(dir)
@@ -130,4 +152,33 @@ func (s *Store) SetBin(name, bin string) error {
 		return s.dropMarker(name, binMark)
 	}
 	return s.putMarker(name, binMark, bin+"\n")
+}
+
+// Engine returns the profile's pinned engine, defaulting to V1 for absent,
+// unreadable or invalid markers. It does not look at the binary: use
+// EnginePinned to tell "pinned to V1" from "no marker, follow the binary" —
+// launch.Engine is what resolves the engine that actually runs.
+func (s *Store) Engine(name string) string {
+	if s.readMarker(name, engineMark) == EngineV2 {
+		return EngineV2
+	}
+	return EngineV1
+}
+
+// EnginePinned reports whether the profile carries an explicit .ocp-engine
+// marker. Without one the engine follows the binary that will run, so a V2
+// binary is not silently treated as V1.
+func (s *Store) EnginePinned(name string) bool { return s.hasMarker(name, engineMark) }
+
+// ValidEngine reports whether engine is a supported OpenCode release line.
+func ValidEngine(engine string) bool { return engine == EngineV1 || engine == EngineV2 }
+
+// SetEngine pins the profile's engine. Both values are written: an explicit V1
+// pin has to survive a V2 binary, so "absent marker" is free to mean "follow
+// the binary".
+func (s *Store) SetEngine(name, engine string) error {
+	if !ValidEngine(engine) {
+		return fmt.Errorf("invalid engine %q (use %s or %s)", engine, EngineV1, EngineV2)
+	}
+	return s.putMarker(name, engineMark, engine+"\n")
 }

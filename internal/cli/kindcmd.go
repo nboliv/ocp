@@ -41,6 +41,11 @@ func newKindCmd(env *Env, k profile.Kind) *cobra.Command {
 
 	addJSONFlag(cmd, &asJSON)
 	cmd.AddCommand(newKindRemoveCmd(env, k))
+	// Importing a machine-wide skill is the skills kind's own problem: the
+	// other kinds have the same hole but no equivalent command asks to fill it.
+	if k == profile.KindSkill {
+		cmd.AddCommand(newSkillAddCmd(env))
+	}
 	return cmd
 }
 

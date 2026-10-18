@@ -28,6 +28,16 @@ make lint       # gofmt -l + go vet
 
 `make help` lists every target.
 
+## Local Git hooks
+
+Enable the hooks once:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+Before each commit, the pre-commit hook runs `make test`. Before each push, the pre-push hook runs `make install` from the current worktree. A failed command blocks the commit or push.
+
 ## Before opening a pull request
 
 Run what CI runs:
@@ -52,11 +62,27 @@ moment a command starts spawning workers, and the test should land with it.
 ## Pinned tool and action versions
 
 The Go tools CI installs are pinned by version (`staticcheck@2025.1.1`,
-`govulncheck@v1.8.0`) so an upstream release cannot change the result
-overnight. GitHub Actions are pinned to a full version tag and kept current
-through the weekly Dependabot pull requests (`.github/dependabot.yml`); raising
-a tool or an action pin is a normal, reviewable change — do not reintroduce
-`@latest`.
+`govulncheck@v1.8.0`, `pinact@v5.0.0`) so an upstream release cannot change
+the result overnight. GitHub Actions are pinned the same way, to an immutable
+reference: a full-length commit SHA with the release kept next to it as a
+trailing `# vX.Y.Z` comment.
+
+```yaml
+- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+```
+
+The comment is not decoration: it is the contract with the weekly Dependabot
+pull requests (`.github/dependabot.yml`), which read the version from it and
+move the SHA and the comment together in one review. The `pins` CI job runs
+`scripts/check-action-pins`, which rejects flow-style action declarations
+(`- {uses: ...}`) that pinact cannot inspect, then invokes
+[`pinact`](https://github.com/suzuki-shunsuke/pinact) with
+`run --check --verify-comment`. A tag or branch reference
+(`actions/checkout@v4`), or a version comment that does not match its SHA,
+fails the build without modifying files. Use block-style `uses:` entries as
+shown above. The job also runs the guard's regression fixtures against the
+pinned pinact binary. Raising a tool or an action pin is a normal, reviewable
+change — never revert to `@latest` or a tag reference.
 
 Required CI checks must be enabled in GitHub branch protection for `master`
 (repository setting; it cannot be expressed in the workflow files). The

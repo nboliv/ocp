@@ -47,6 +47,9 @@ type harness struct {
 	store    *profile.Store
 	launcher *fakeLauncher
 	stdin    *bytes.Buffer
+	// home is the fake real home the commands see. Empty falls back to the
+	// process's own, which the tests that do not care about global roots use.
+	home string
 }
 
 func newHarness(t *testing.T) *harness {
@@ -68,6 +71,9 @@ func newHarness(t *testing.T) *harness {
 		launch.EnvStrict,
 		term.EnvNoRename,
 		launch.EnvNoCwdWarning,
+		"OPENCODE_DISABLE_EXTERNAL_SKILLS",
+		"OPENCODE_DISABLE_PROJECT_CONFIG",
+		"OPENCODE_CLI_CONFIG_CONTENT",
 		"TMUX",
 	} {
 		t.Setenv(key, "")
@@ -86,6 +92,9 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) run(args ...string) (string, error) {
 	h.t.Helper()
 	env := &Env{Store: h.store, Launcher: h.launcher}
+	if h.home != "" {
+		env.Home = func() (string, error) { return h.home, nil }
+	}
 	cmd := NewRootCmd(env)
 
 	var out bytes.Buffer
@@ -149,6 +158,13 @@ func TestNewDuplicateFails(t *testing.T) {
 	}
 }
 
+func TestNewRejectsInvalidEngine(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.run("new", "backend", "--engine", "v3"); err == nil {
+		t.Fatal("new accepted an unsupported engine")
+	}
+}
+
 // A read-only profile root must fail loudly instead of silently creating a
 // partial profile — and it must not escape the root looking for a writable
 // spot.
@@ -191,9 +207,9 @@ func TestProfileOptionLabels(t *testing.T) {
 		labels[i] = o.label()
 	}
 	want := []string{
-		"backend",
-		"isolated * current (isolated)",
-		"stricter (strict)",
+		"backend (v1)",
+		"isolated * current (v1, isolated)",
+		"stricter (v1, strict)",
 	}
 	if strings.Join(labels, "|") != strings.Join(want, "|") {
 		t.Errorf("labels = %v, want %v", labels, want)

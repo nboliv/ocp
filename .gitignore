@@ -19,3 +19,9 @@ vendor/
 .aider*
 .env
 .env.*
+
+# Local idea refinement docs — the issue tracker is the source of truth
+ideas/
+
+# Local bug reports — the issue tracker is the source of truth
+bug-report/

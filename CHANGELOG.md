@@ -11,6 +11,12 @@ Preparing the first public release.
 
 ### Fixed
 
+- A V2 binary is no longer silently treated as V1. The engine now follows the
+  binary unless the profile pins one with `.ocp-engine`; skipping V2 handling
+  made the profile attach to the machine-wide V2 server and inherit its global
+  agents and skills. V2 profiles also receive a private `service.json` port,
+  without which their server collides with the running global one and fails to
+  start.
 - The shadow HOME no longer links its own ancestor (`~/.config/opencode-profiles`)
   back into itself. The link made the shadow contain itself — an infinite
   symlink cycle that crashed watchers scanning `~/.config` or the home (VSCode's
@@ -19,6 +25,9 @@ Preparing the first public release.
 
 ### Added
 
+- Explicit per-profile OpenCode V1/V2 engine selection; V2 profiles use private
+  service state, and `ocp doctor` checks engine/binary mismatches and warns
+  about shared data and unverified V2 behavior.
 - Isolated profiles through a shadow `$HOME`, so a profile sees only its own
   agents, skills, commands and plugins.
 - Optional per-profile data isolation (`--isolate-data`): separate credentials,
@@ -30,6 +39,10 @@ Preparing the first public release.
 - Profile management: `new`, `import`, `clone`, `mv`, `rm`, `clear`.
 - Listings per kind (`agents`, `skills`, `commands`, `plugins`) with per-item
   removal.
+- `ocp skills add`, copying a skill from the global roots a profile cannot see
+  (`~/.config/opencode`, `~/.opencode`, `~/.claude`, `~/.agents`) into the
+  profile. A name found in more than one root always requires an explicit
+  `--from`; with no name and a terminal it shows a picker.
 - `ocp show` and `ocp doctor`, both with `--json`.
 - `ocp exec`, to run a command under a profile's shadow HOME.
 - Shell completion for bash and zsh, discovering profiles at run time.

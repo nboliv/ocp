@@ -15,8 +15,8 @@ import (
 // x" would be the only way to rename — and it duplicates the isolated data on
 // the way, which is exactly what must not be duplicated.
 //
-// The shadow HOME is not moved but discarded: it holds only symlinks and is
-// rebuilt from scratch on the next launch.
+// The shadow HOME is not moved but discarded: it holds symlinks and disposable
+// V2 service state, all rebuilt on the next launch without touching the real HOME.
 func (s *Store) Move(src, dst string) (string, error) {
 	if err := ValidateName(dst); err != nil {
 		return "", err

@@ -7,9 +7,9 @@ package term
 // plugins and shell prompts — but not for the eyes of someone with four tabs
 // open. Renaming the window solves it for the eyes.
 //
-// Where to rename matters: opencode writes its own terminal title while it runs
-// (that is what OPENCODE_DISABLE_TERMINAL_TITLE turns off), so a title written
-// by ocp before the exec would be replaced right afterwards. The tmux window
+// Where to rename matters: V1's OPENCODE_DISABLE_TERMINAL_TITLE and V2's
+// cli.json terminal.title setting turn off OpenCode's own title, so the title
+// written by ocp before the exec survives. The tmux window
 // name, on the other hand, is a different channel: set by command, it disables
 // automatic-rename for that window and survives whatever opencode writes. Hence
 // tmux is the primary path, and the ANSI title only a best effort for people

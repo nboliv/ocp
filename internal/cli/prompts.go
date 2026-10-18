@@ -9,6 +9,7 @@ import (
 
 	"charm.land/huh/v2"
 
+	"github.com/nboliv/ocp/internal/launch"
 	"github.com/nboliv/ocp/internal/profile"
 	"github.com/nboliv/ocp/internal/term"
 )
@@ -29,6 +30,7 @@ type profileOption struct {
 	current  bool
 	strict   bool
 	isolated bool
+	engine   string
 }
 
 // optionsFromStore reads the list once and turns it into the picker's data.
@@ -40,6 +42,7 @@ func optionsFromStore(store *profile.Store, names []string, current string) []pr
 			current:  n == current,
 			strict:   store.Strict(n),
 			isolated: store.DataIsolated(n),
+			engine:   launch.Engine(store, n),
 		})
 	}
 	return opts
@@ -52,7 +55,7 @@ func (o profileOption) label() string {
 	if o.current {
 		label += " * current"
 	}
-	var marks []string
+	marks := []string{o.engine}
 	if o.strict {
 		marks = append(marks, "strict")
 	}
@@ -124,6 +127,7 @@ type createAnswers struct {
 	source  string
 	isolate bool
 	strict  bool
+	engine  string
 }
 
 // askCreateForm asks what a creation command was not told on the command line.
@@ -131,6 +135,11 @@ type createAnswers struct {
 // profile's own choices in the clone — so the form shows the default and the
 // user changes only what they mean to. askSource adds the import source field.
 func askCreateForm(in io.Reader, out io.Writer, a createAnswers, askSource bool) (createAnswers, error) {
+	if a.engine == "" {
+		// Default to what the binary in use actually is, so a fresh profile is
+		// not born pinned to the wrong engine.
+		a.engine = launch.DefaultEngine()
+	}
 	fields := []huh.Field{
 		huh.NewInput().
 			Title("Profile name").
@@ -145,6 +154,13 @@ func askCreateForm(in io.Reader, out io.Writer, a createAnswers, askSource bool)
 			Value(&a.source))
 	}
 	fields = append(fields,
+		huh.NewSelect[string]().
+			Title("OpenCode engine").
+			Options(
+				huh.NewOption("V1", profile.EngineV1),
+				huh.NewOption("V2 (private service state)", profile.EngineV2),
+			).
+			Value(&a.engine),
 		huh.NewConfirm().
 			Title("Isolate data?").
 			Description(dataFlagHelp).

@@ -17,11 +17,11 @@
 //	<shadow>/.opencode           (absent)
 //	<shadow>/.claude             (absent)
 //
-// The data, cache and state directories still point at the real ones through
-// XDG_DATA_HOME/XDG_CACHE_HOME/XDG_STATE_HOME, so authentication, sessions and
-// the OpenCode database are shared across profiles. Whoever wants those
-// separated too asks for a dedicated XDG_DATA_HOME in Env — see data isolation
-// in package profile.
+// Data and cache still point at the real ones through XDG_DATA_HOME and
+// XDG_CACHE_HOME. V1 state is shared too; launch replaces XDG_STATE_HOME for
+// V2 profiles so each gets a private background service. Authentication,
+// sessions and the OpenCode database remain shared unless data isolation is
+// enabled — see package profile.
 package sandbox
 
 import (

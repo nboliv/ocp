@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/nboliv/ocp/internal/profile"
 )
 
 // verifiedOpenCodeMin is the oldest OpenCode version whose isolation behavior
@@ -35,6 +37,24 @@ func OpenCodeVersion(bin string) (string, error) {
 // major/minor/patch version. Invalid versions are treated as not newer.
 func NewerThanVerified(version string) bool {
 	return compareVersions(version, verifiedOpenCodeMin) > 0
+}
+
+// EngineForVersion maps a major release number to its engine. Unknown release
+// lines stay unknown rather than being guessed.
+func EngineForVersion(version string) string {
+	version = strings.TrimPrefix(version, "v")
+	if !versionPattern.MatchString(version) {
+		return ""
+	}
+	major, _, _ := strings.Cut(version, ".")
+	switch major {
+	case "1":
+		return profile.EngineV1
+	case "2":
+		return profile.EngineV2
+	default:
+		return ""
+	}
 }
 
 func compareVersions(a, b string) int {

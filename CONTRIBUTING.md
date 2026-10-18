@@ -73,12 +73,16 @@ trailing `# vX.Y.Z` comment.
 
 The comment is not decoration: it is the contract with the weekly Dependabot
 pull requests (`.github/dependabot.yml`), which read the version from it and
-move the SHA and the comment together in one review. A `pins` CI job runs
-[`pinact`](https://github.com/suzuki-shunsuke/pinact) in check mode
-(`pinact run --check`), so a workflow that reintroduces a tag or branch
-reference (`actions/checkout@v4`) fails the build. Raising a tool or an action
-pin is a normal, reviewable change — never revert to `@latest` or a tag
-reference.
+move the SHA and the comment together in one review. The `pins` CI job runs
+`scripts/check-action-pins`, which rejects flow-style action declarations
+(`- {uses: ...}`) that pinact cannot inspect, then invokes
+[`pinact`](https://github.com/suzuki-shunsuke/pinact) with
+`run --check --verify-comment`. A tag or branch reference
+(`actions/checkout@v4`), or a version comment that does not match its SHA,
+fails the build without modifying files. Use block-style `uses:` entries as
+shown above. The job also runs the guard's regression fixtures against the
+pinned pinact binary. Raising a tool or an action pin is a normal, reviewable
+change — never revert to `@latest` or a tag reference.
 
 Required CI checks must be enabled in GitHub branch protection for `master`
 (repository setting; it cannot be expressed in the workflow files). The

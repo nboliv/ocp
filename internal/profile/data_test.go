@@ -56,12 +56,12 @@ func TestSetDataIsolatedIsIdempotent(t *testing.T) {
 	s := newTestStore(t)
 	mustCreate(t, s, "backend")
 
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if err := s.SetDataIsolated("backend", true); err != nil {
 			t.Fatalf("turn on %d: %v", i, err)
 		}
 	}
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if err := s.SetDataIsolated("backend", false); err != nil {
 			t.Fatalf("turn off %d: %v", i, err)
 		}

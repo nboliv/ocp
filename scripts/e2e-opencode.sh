@@ -180,8 +180,8 @@ run_assertions() {
 	if (cd "$work/cwd" && "$ocp_bin" bind demo >/dev/null); then
 		if shell_out=$(cd "$work/cwd" && "$ocp_bin" activate --shell); then
 			case "$shell_out" in
-			*"export HOME=\"$shadow\""*) ok "activate --shell exports the bound profile" ;;
-			*) bad "activate --shell did not export the bound profile: $shell_out" ;;
+			*"export HOME='$shadow'"*) ok "activate --shell exports the bound profile" ;;
+			*) bad "activate --shell did not export HOME=$shadow" ;;
 			esac
 		else
 			bad "activate --shell failed"

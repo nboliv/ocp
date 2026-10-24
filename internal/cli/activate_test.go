@@ -24,11 +24,40 @@ func TestActivateShell(t *testing.T) {
 	h, shadow := bindDemo(t)
 
 	out := h.mustRun("activate", "--shell")
-	if want := `export HOME="` + shadow + `"`; !strings.Contains(out, want) {
+	if want := `export HOME='` + shadow + `'`; !strings.Contains(out, want) {
 		t.Errorf("activate --shell = %q, missing %q", out, want)
 	}
 	if h.launcher.called {
 		t.Error("activate --shell should not launch a command")
+	}
+}
+
+// The launcher evals this output, so it must carry only what ocp changed and
+// nothing the shell would expand or refuse to export.
+func TestActivateShellHidesUnchangedEnv(t *testing.T) {
+	h, _ := bindDemo(t)
+	t.Setenv("OCP_TEST_SECRET", "hunter2")
+	t.Setenv("BASH_FUNC_probe%%", "() { :; }")
+
+	out := h.mustRun("activate", "--shell")
+	if strings.Contains(out, "OCP_TEST_SECRET") {
+		t.Errorf("activate --shell leaked an untouched variable: %q", out)
+	}
+	if strings.Contains(out, "BASH_FUNC_") {
+		t.Errorf("activate --shell exported a name the shell cannot export: %q", out)
+	}
+}
+
+func TestShellQuote(t *testing.T) {
+	for in, want := range map[string]string{
+		"plain":           "'plain'",
+		"abc$def":         "'abc$def'",
+		"$(touch /tmp/x)": "'$(touch /tmp/x)'",
+		"it's":            `'it'\''s'`,
+	} {
+		if got := shellQuote(in); got != want {
+			t.Errorf("shellQuote(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 

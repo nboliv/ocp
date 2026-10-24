@@ -13,6 +13,10 @@ import (
 
 const wrapperMarker = "# Installed by ocp; do not edit."
 
+// recordName is the file next to the wrapper that remembers the real binary.
+// It is the only way to find it again once the wrapper shadows it on PATH.
+const recordName = ".opencode-real"
+
 const wrapper = `#!/bin/sh
 set -eu
 
@@ -73,7 +77,7 @@ func installWrapper(cmd *cobra.Command, env *Env, force bool) error {
 	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".opencode-real"), []byte(real+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, recordName), []byte(real+"\n"), 0o600); err != nil {
 		return err
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "installed OpenCode launcher:\n  wrapper: %s\n  real binary: %s\n", path, real)
@@ -83,11 +87,36 @@ func installWrapper(cmd *cobra.Command, env *Env, force bool) error {
 
 func realOpenCode(wrapperPath string) (string, error) {
 	path, err := exec.LookPath("opencode")
+	if err == nil && filepath.Clean(path) != filepath.Clean(wrapperPath) {
+		return path, nil
+	}
+	// Once ~/.local/bin is first on PATH — what ocp install tells the user to
+	// do — the wrapper shadows the real binary, so a re-install would reject
+	// the healthy state. The record written by the previous install is the
+	// answer, and it outlives a PATH that no longer reaches the binary.
+	if recorded, ok := recordedRealBin(wrapperPath); ok {
+		return recorded, nil
+	}
 	if err != nil {
 		return "", fmt.Errorf("could not find opencode on PATH: %w", err)
 	}
-	if filepath.Clean(path) == filepath.Clean(wrapperPath) {
-		return "", errors.New("opencode on PATH points to the new wrapper; install the real binary first")
+	return "", errors.New("opencode on PATH points to the new wrapper; install the real binary first")
+}
+
+// recordedRealBin returns the binary a previous install recorded next to the
+// wrapper, when it still looks executable and is not the wrapper itself.
+func recordedRealBin(wrapperPath string) (string, bool) {
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(wrapperPath), recordName))
+	if err != nil {
+		return "", false
 	}
-	return path, nil
+	path := strings.TrimSpace(string(data))
+	if path == "" || filepath.Clean(path) == filepath.Clean(wrapperPath) {
+		return "", false
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() || info.Mode().Perm()&0o111 == 0 {
+		return "", false
+	}
+	return path, true
 }

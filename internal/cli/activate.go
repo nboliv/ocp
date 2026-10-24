@@ -20,6 +20,24 @@ func newActivateCmd(env *Env) *cobra.Command {
 		Args:               cobra.MinimumNArgs(1),
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// DisableFlagParsing is what lets the wrapped command's flags pass
+			// through untouched, but it also means cobra never parses ocp's
+			// own. Consume the leading ones by hand; the first argument that
+			// is not one of them starts the command.
+		flags:
+			for len(args) > 0 {
+				switch args[0] {
+				case "-h", "--help":
+					return cmd.Help()
+				case "--json":
+					asJSON = true
+				case "--shell":
+					asShell = true
+				default:
+					break flags
+				}
+				args = args[1:]
+			}
 			if asJSON || asShell {
 				if len(args) != 0 {
 					return fmt.Errorf("--json and --shell cannot be used with a command")

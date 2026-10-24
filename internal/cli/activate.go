@@ -4,8 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
-	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -20,6 +21,24 @@ func newActivateCmd(env *Env) *cobra.Command {
 		Args:               cobra.MinimumNArgs(1),
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// DisableFlagParsing is what lets the wrapped command's flags pass
+			// through untouched, but it also means cobra never parses ocp's
+			// own. Consume the leading ones by hand; the first argument that
+			// is not one of them starts the command.
+		flags:
+			for len(args) > 0 {
+				switch args[0] {
+				case "-h", "--help":
+					return cmd.Help()
+				case "--json":
+					asJSON = true
+				case "--shell":
+					asShell = true
+				default:
+					break flags
+				}
+				args = args[1:]
+			}
 			if asJSON || asShell {
 				if len(args) != 0 {
 					return fmt.Errorf("--json and --shell cannot be used with a command")
@@ -105,13 +124,57 @@ func writeActivation(w io.Writer, env *Env, asJSON, asShell bool) error {
 	if asJSON {
 		return json.NewEncoder(w).Encode(a)
 	}
-	for _, v := range vars {
-		key, value, ok := splitEnv(v)
-		if ok {
-			fmt.Fprintf(w, "export %s=%s\n", key, strconv.Quote(value))
-		}
+	for _, v := range changedEnv(vars) {
+		key, value, _ := splitEnv(v)
+		fmt.Fprintf(w, "export %s=%s\n", key, shellQuote(value))
 	}
 	return nil
+}
+
+// changedEnv keeps the variables ocp actually changed, with exportable names.
+// Printing the whole environment would copy the caller's secrets wherever the
+// output is captured, and a name the shell cannot export (an exported bash
+// function arrives as BASH_FUNC_name%%) would make the launcher's `set -eu`
+// abort before the command starts.
+func changedEnv(vars []string) []string {
+	current := make(map[string]string, len(vars))
+	for _, v := range os.Environ() {
+		if key, value, ok := splitEnv(v); ok {
+			current[key] = value
+		}
+	}
+	var out []string
+	for _, v := range vars {
+		key, value, ok := splitEnv(v)
+		if !ok || !validEnvName(key) {
+			continue
+		}
+		if old, seen := current[key]; seen && old == value {
+			continue
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+func validEnvName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		letter := c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+		if !letter && (i == 0 || c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// shellQuote emits one POSIX single-quoted word. The launcher evals this
+// output, so a double-quoted value would let `$`, backticks and `\` expand.
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
 func splitEnv(v string) (string, string, bool) {

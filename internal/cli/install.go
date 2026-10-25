@@ -73,7 +73,8 @@ func installWrapper(cmd *cobra.Command, env *Env, force bool) error {
 		return err
 	}
 	content := "#!/bin/sh\n" + wrapperMarker + "\n" + strings.TrimPrefix(wrapper, "#!/bin/sh\n")
-	content = strings.Replace(content, `real=${OCP_OPENCODE_REAL:-}`, `real=${OCP_OPENCODE_REAL:-$(cat "$HOME/.local/bin/.opencode-real")}`, 1)
+	content = strings.Replace(content, `real=${OCP_OPENCODE_REAL:-}`,
+		fmt.Sprintf(`real=${OCP_OPENCODE_REAL:-$(cat "$HOME/.local/bin/%s")}`, recordName), 1)
 	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
 		return err
 	}
@@ -90,10 +91,14 @@ func realOpenCode(wrapperPath string) (string, error) {
 	if err == nil && filepath.Clean(path) != filepath.Clean(wrapperPath) {
 		return path, nil
 	}
-	// Once ~/.local/bin is first on PATH — what ocp install tells the user to
-	// do — the wrapper shadows the real binary, so a re-install would reject
-	// the healthy state. The record written by the previous install is the
-	// answer, and it outlives a PATH that no longer reaches the binary.
+	// LookPath stops at its first match, which is the wrapper once ~/.local/bin
+	// leads PATH. A real binary further along PATH still wins over the record,
+	// so a binary that moved is picked up on the next install.
+	if found, ok := realOpenCodeLaterOnPath(wrapperPath); ok {
+		return found, nil
+	}
+	// The record written by the previous install outlives a PATH that no
+	// longer reaches the binary.
 	if recorded, ok := recordedRealBin(wrapperPath); ok {
 		return recorded, nil
 	}
@@ -101,6 +106,26 @@ func realOpenCode(wrapperPath string) (string, error) {
 		return "", fmt.Errorf("could not find opencode on PATH: %w", err)
 	}
 	return "", errors.New("opencode on PATH points to the new wrapper; install the real binary first")
+}
+
+// realOpenCodeLaterOnPath returns the first opencode on PATH that is not the
+// wrapper itself.
+func realOpenCodeLaterOnPath(wrapperPath string) (string, bool) {
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if dir == "" {
+			continue
+		}
+		candidate := filepath.Join(dir, "opencode")
+		if filepath.Clean(candidate) == filepath.Clean(wrapperPath) {
+			continue
+		}
+		info, err := os.Stat(candidate)
+		if err != nil || info.IsDir() || info.Mode().Perm()&0o111 == 0 {
+			continue
+		}
+		return candidate, true
+	}
+	return "", false
 }
 
 // recordedRealBin returns the binary a previous install recorded next to the

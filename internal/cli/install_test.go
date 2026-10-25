@@ -121,6 +121,21 @@ func TestInstallRejectsUnusableRecord(t *testing.T) {
 	}
 }
 
+// TestInstallFindsRealBinaryLaterOnPath covers a PATH whose first opencode is
+// the wrapper and whose record is gone: the real binary further along PATH must
+// still be found instead of rejected as a self-reference.
+func TestInstallFindsRealBinaryLaterOnPath(t *testing.T) {
+	h, binDir, realDir := installDirs(t)
+	stubOpenCode(t, binDir) // the wrapper left by a previous install
+	realBin := stubOpenCode(t, realDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+realDir)
+
+	out := h.mustRun("install", "--force")
+	if !strings.Contains(out, "real binary: "+realBin) {
+		t.Fatalf("output = %q", out)
+	}
+}
+
 // TestInstallFallsBackToRecord covers a PATH that no longer reaches the real
 // binary at all: the record is still authoritative.
 func TestInstallFallsBackToRecord(t *testing.T) {

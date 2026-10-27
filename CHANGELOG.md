@@ -61,6 +61,12 @@ Preparing the first public release.
 
 ### Changed
 
+- **Breaking:** the first token of every invocation is now a command. Opening a
+  profile is `ocp open <profile> [args...]` instead of `ocp <profile> [args...]`,
+  and the launch flags moved with it: `ocp open --shared <profile>`,
+  `ocp open --strict <profile>`, `ocp open --no-rename <profile>`. An unknown
+  first token is an error that names it and suggests the closest command,
+  instead of being read as a profile name.
 - `ocp <kind> rm <profile> <name>` no longer deletes silently: it asks for
   confirmation, so a non-interactive caller must pass `-f` (or answer the
   fallback prompt).

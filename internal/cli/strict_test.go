@@ -199,6 +199,9 @@ func TestDoctorWarnsAboutTheCwdWhenTheProfileIsNotStrict(t *testing.T) {
 	if !strings.Contains(out, "breaking the isolation") {
 		t.Errorf("doctor = %q, want the leak warning", out)
 	}
+	if !strings.Contains(out, "ocp open --strict <profile>") {
+		t.Errorf("doctor = %q, want a strict-mode hint that spells out the open command", out)
+	}
 }
 
 func TestDoctorWarnsAboutTheCostOfStrictMode(t *testing.T) {

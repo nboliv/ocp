@@ -307,7 +307,7 @@ func checkCwd(c *checkCtx, r *report) {
 	}
 	r.warn("the current directory makes opencode treat %s as the project root", leak.Home)
 	r.detail("it would load %s from there, breaking the isolation", strings.Join(dirs, ", "))
-	r.detail("open it in strict mode (ocp --strict <profile>) or from inside the project")
+	r.detail("open it in strict mode (ocp open --strict <profile>) or from inside the project")
 	r.detail("to silence the warning, set %s", launch.EnvNoCwdWarning)
 }
 

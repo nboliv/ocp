@@ -36,7 +36,7 @@ Enable the hooks once:
 git config core.hooksPath .githooks
 ```
 
-Before each commit, the pre-commit hook runs `make test`. Before each push, the pre-push hook runs `make install` from the current worktree. A failed command blocks the commit or push.
+Before each commit, the pre-commit hook runs `make docs test`. Before each push, the pre-push hook runs `make install` from the current worktree. A failed command blocks the commit or push.
 
 ## Before opening a pull request
 
@@ -44,6 +44,7 @@ Run what CI runs:
 
 ```bash
 make lint
+make docs
 go test -race -shuffle=on -count=2 ./...
 go build -trimpath -buildvcs=false ./...
 go mod tidy
@@ -58,6 +59,17 @@ checks before publishing, so a broken tag cannot ship.
 The CLI runs one command per process and keeps no shared mutable state between
 invocations, so there is no concurrency surface to test today; that changes the
 moment a command starts spawning workers, and the test should land with it.
+
+## Documentation
+
+`make docs` fails when the Markdown disagrees with the code: a `` `path:line` ``
+citation that resolves to nothing, a block marked `<!-- docs:scaffold ... -->`
+that no longer matches what `ocp new` writes, or an `ocp` command line naming a
+command or flag the CLI does not have. A block that demonstrates something else
+— a typo the page explains, a profile name passed through to opencode, shell
+completion — carries `<!-- docs:illustrative -->` and is not checked. Both
+`README.md` and `README.pt-BR.md` are checked, so a change that updates one
+language and not the other fails.
 
 ## Pinned tool and action versions
 

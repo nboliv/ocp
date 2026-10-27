@@ -1,2 +1,2 @@
 #!/bin/sh
-exec make test
+exec make docs test

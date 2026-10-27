@@ -89,36 +89,108 @@ func completeRoot(_ *cobra.Command, args []string, toComplete string) ([]string,
 	return ProfileNames(toComplete), cobra.ShellCompDirectiveNoFileComp
 }
 
-func runRoot(cmd *cobra.Command, env *Env, args []string) error {
-	// The root has DisableFlagParsing (to pass opencode's flags through
-	// untouched), so ocp's own few flags are handled by hand, before the
-	// profile name.
-	opts := launch.OptionsFromEnv()
-	rename := true
-	for len(args) > 0 {
-		switch args[0] {
-		case "-h", "--help", "help":
-			return cmd.Help()
-		case "-v", "--version":
+// rootFlag is one of ocp's own flags, which the root parses by hand because
+// DisableFlagParsing hands it the raw arguments and cobra therefore cannot
+// report them.
+type rootFlag struct {
+	names []string
+	// terminal stops the scan: help and version do not take a profile.
+	terminal bool
+	apply    func(cmd *cobra.Command, opts *launch.Options, rename *bool) error
+}
+
+// rootFlags is the one place that knows which flags the root accepts before
+// the profile name. scripts/check-docs reads the same table to validate what
+// the documentation claims, instead of keeping a second copy that would drift.
+var rootFlags = []rootFlag{
+	{
+		names:    []string{"-h", "--help", "help"},
+		terminal: true,
+		apply:    func(cmd *cobra.Command, _ *launch.Options, _ *bool) error { return cmd.Help() },
+	},
+	{
+		names:    []string{"-v", "--version"},
+		terminal: true,
+		apply: func(cmd *cobra.Command, _ *launch.Options, _ *bool) error {
 			fmt.Fprintf(cmd.OutOrStdout(), "ocp %s\n", cmd.Root().Version)
 			return nil
-		case "--shared", "--shared-home":
+		},
+	},
+	{
+		names: []string{"--shared", "--shared-home"},
+		apply: func(_ *cobra.Command, opts *launch.Options, _ *bool) error {
 			opts.Shared = true
-			args = args[1:]
-			continue
-		case "--strict":
+			return nil
+		},
+	},
+	{
+		names: []string{"--strict"},
+		apply: func(_ *cobra.Command, opts *launch.Options, _ *bool) error {
 			opts.Strict = true
-			args = args[1:]
-			continue
-		case "--no-rename":
-			rename = false
+			return nil
+		},
+	},
+	{
+		names: []string{"--no-rename"},
+		apply: func(_ *cobra.Command, _ *launch.Options, rename *bool) error {
+			*rename = false
+			return nil
+		},
+	},
+}
+
+// RootFlags lists every flag name the root accepts before the profile name.
+func RootFlags() []string {
+	var names []string
+	for _, f := range rootFlags {
+		names = append(names, f.names...)
+	}
+	return names
+}
+
+func lookupRootFlag(arg string) (rootFlag, bool) {
+	for _, f := range rootFlags {
+		for _, name := range f.names {
+			if name == arg {
+				return f, true
+			}
+		}
+	}
+	return rootFlag{}, false
+}
+
+// parseRootFlags consumes ocp's own flags from the front of args and returns
+// what is left to interpret as the profile and its arguments. done means the
+// flag handled the whole invocation, so the caller stops.
+func parseRootFlags(cmd *cobra.Command, args []string, opts *launch.Options, rename *bool) (rest []string, done bool, err error) {
+	for len(args) > 0 {
+		if f, ok := lookupRootFlag(args[0]); ok {
+			if err := f.apply(cmd, opts, rename); err != nil {
+				return nil, true, err
+			}
+			if f.terminal {
+				return nil, true, nil
+			}
 			args = args[1:]
 			continue
 		}
 		if strings.HasPrefix(args[0], "-") {
-			return fmt.Errorf("unknown flag %q — use \"ocp <profile> %s\" to pass it to opencode", args[0], args[0])
+			return nil, false, fmt.Errorf("unknown flag %q — use \"ocp <profile> %s\" to pass it to opencode", args[0], args[0])
 		}
 		break
+	}
+	return args, false, nil
+}
+
+func runRoot(cmd *cobra.Command, env *Env, args []string) error {
+	opts := launch.OptionsFromEnv()
+	rename := true
+	args, done, err := parseRootFlags(cmd, args, &opts, &rename)
+	if err != nil {
+		return err
+	}
+	if done {
+		return nil
 	}
 
 	opts.WindowTitle = rename

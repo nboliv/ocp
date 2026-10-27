@@ -158,10 +158,10 @@ Na maioria das distribuições Linux o pacote já está instalado.
 | `ocp skills add <perfil> <nome> [--from <caminho>]` | Copia uma skill global para o perfil |
 | `ocp commands <perfil>` | Lista os comandos do perfil com sua `description:` |
 | `ocp plugins <perfil>` | Lista os plugins (`.js`/`.ts`) do perfil |
-| `ocp agents rm <perfil> <nome>...` | Remove agentes do perfil |
-| `ocp skills rm <perfil> <nome>...` | Remove skills do perfil |
-| `ocp commands rm <perfil> <nome>...` | Remove comandos do perfil |
-| `ocp plugins rm <perfil> <nome>...` | Remove plugins do perfil |
+| `ocp agents rm <perfil> [nome...]` | Remove agentes do perfil (`-f` pula a confirmação) |
+| `ocp skills rm <perfil> [nome...]` | Remove skills do perfil (`-f` pula a confirmação) |
+| `ocp commands rm <perfil> [nome...]` | Remove comandos do perfil (`-f` pula a confirmação) |
+| `ocp plugins rm <perfil> [nome...]` | Remove plugins do perfil (`-f` pula a confirmação) |
 | `ocp current` | Mostra o último perfil usado |
 | `ocp path <perfil>` | Mostra o caminho absoluto do perfil |
 | `ocp completion [bash\|zsh]` | Gera o script de autocomplete |
@@ -182,9 +182,9 @@ $ ocp doctor --json | jq '.errors'
 0
 ```
 
-`ocp rm` e `ocp clear` aceitam `--dry-run`, que lista o que seria apagado sem
-apagar nada — é a forma de conferir em script, onde não há confirmação
-interativa.
+`ocp rm`, `ocp clear` e `ocp <tipo> rm` aceitam `--dry-run`, que lista o que
+seria apagado sem apagar nada — é a forma de conferir em script, onde não há
+confirmação interativa.
 
 Erros vão para o **stderr** com código de saída diferente de zero. Quando o perfil
 não existe, o `ocp` lista os disponíveis como sugestão:
@@ -811,6 +811,10 @@ ocp skills rm backend deploy migrar    # remove várias skills
 ocp commands rm backend commit
 ocp plugins rm backend hooks
 
+ocp skills rm backend                  # picker, depois confirmação
+ocp skills rm backend deploy -f        # sem perguntas
+ocp skills rm backend deploy --dry-run # mostra, não apaga
+
 ocp clear backend                      # esvazia agentes+skills+comandos+plugins
 ocp clear backend --only skills,plugins
 ocp rm backend                         # apaga o perfil inteiro
@@ -818,10 +822,16 @@ ocp rm backend                         # apaga o perfil inteiro
 
 Os nomes casam tanto com o `name:` do frontmatter quanto com o nome do arquivo.
 Se algum nome não existir, **nada é removido** e o `ocp` lista o que há
-disponível. `clear` e `rm` pedem confirmação; `-f` pula. `ocp rm` também apaga o
-HOME sombra do perfil.
+disponível. Sem nome e com um terminal, `ocp <tipo> rm` mostra um picker com os
+itens do perfil.
 
-O `TAB` completa os nomes dos itens do perfil:
+Toda remoção pede confirmação; `-f` (ou `--force`) pula. Isso vale também para
+a forma sem flags, que antes apagava em silêncio — um script precisa passar `-f`:
+sem terminal, a confirmação lê um fim de entrada, conta como não, e nada é
+apagado. `--dry-run` mostra o que sairia sem apagar nada.
+
+`clear` e `rm` pedem a mesma confirmação, e o `ocp rm` também apaga o HOME
+sombra do perfil. O `TAB` completa os nomes dos itens do perfil:
 
 ```console
 $ ocp skills rm backend dep<TAB>

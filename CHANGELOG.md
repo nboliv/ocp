@@ -48,6 +48,9 @@ Preparing the first public release.
   (`~/.config/opencode`, `~/.opencode`, `~/.claude`, `~/.agents`) into the
   profile. A name found in more than one root always requires an explicit
   `--from`; with no name and a terminal it shows a picker.
+- `ocp <kind> rm` shows a picker when no name is given and a terminal is
+  present, and asks for confirmation before every removal — the same protocol
+  as `ocp rm` and `ocp clear`, `--force` and `--dry-run` included.
 - `ocp show` and `ocp doctor`, both with `--json`.
 - `ocp exec`, to run a command under a profile's shadow HOME.
 - Shell completion for bash and zsh, discovering profiles at run time.
@@ -58,6 +61,9 @@ Preparing the first public release.
 
 ### Changed
 
+- `ocp <kind> rm <profile> <name>` no longer deletes silently: it asks for
+  confirmation, so a non-interactive caller must pass `-f` (or answer the
+  fallback prompt).
 - The CLI, the source comments and the tests are now in English. The Portuguese
   documentation lives on in [`README.pt-BR.md`](README.pt-BR.md).
 - The `rm`/`clear` confirmation prompt reads `[y/N]` and accepts `y`/`yes` (it

@@ -158,6 +158,65 @@ func TestRemoveOnEmptyProfile(t *testing.T) {
 	}
 }
 
+// The CLI resolves names first, so that a missing one fails the command before
+// any confirmation is asked — and, above all, before anything is deleted.
+func TestResolveEntriesIsAllOrNothing(t *testing.T) {
+	s := newTestStore(t)
+	dir := mustCreate(t, s, "backend")
+	writeFile(t, filepath.Join(dir, AgentDir, "reviewer.md"), "---\nname: reviewer\n---\n")
+
+	targets, err := ResolveEntries(dir, KindAgent, []string{"reviewer", "ghost"})
+	if err == nil {
+		t.Fatal("expected an error for a missing name")
+	}
+	if targets != nil {
+		t.Errorf("targets = %+v, want none alongside the error", targets)
+	}
+	var missing *EntriesNotFoundError
+	if !errors.As(err, &missing) {
+		t.Fatalf("error = %T (%v), want *EntriesNotFoundError", err, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, AgentDir, "reviewer.md")); err != nil {
+		t.Errorf("a failed resolution removed the matched name: %v", err)
+	}
+}
+
+// Two entries can share a frontmatter name — the picker then offers one row per
+// path, and deleting from that selection must take exactly the chosen entry,
+// not every namesake the name alone would match.
+func TestRemoveEntriesDeletesExactlyTheGivenEntries(t *testing.T) {
+	s := newTestStore(t)
+	dir := mustCreate(t, s, "backend")
+	writeFile(t, filepath.Join(dir, AgentDir, "one.md"), "---\nname: dup\n---\n")
+	writeFile(t, filepath.Join(dir, AgentDir, "two.md"), "---\nname: dup\n---\n")
+
+	entries, err := List(dir, KindAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// "ocp new" wrote backend.md; only the two namesakes matter here.
+	var dupes []Entry
+	for _, e := range entries {
+		if e.Name == "dup" {
+			dupes = append(dupes, e)
+		}
+	}
+	if len(dupes) != 2 {
+		t.Fatalf("dupes = %+v, want 2", dupes)
+	}
+
+	removed, err := RemoveEntries(dupes[:1])
+	if err != nil || len(removed) != 1 || removed[0] != dupes[0].Path {
+		t.Fatalf("RemoveEntries = %v, %v", removed, err)
+	}
+	if _, err := os.Stat(dupes[0].Path); !os.IsNotExist(err) {
+		t.Error("the chosen entry was not removed")
+	}
+	if _, err := os.Stat(dupes[1].Path); err != nil {
+		t.Errorf("its namesake was removed too: %v", err)
+	}
+}
+
 func TestClear(t *testing.T) {
 	s := newTestStore(t)
 	dir := mustCreate(t, s, "backend")

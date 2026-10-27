@@ -173,3 +173,54 @@ func TestScaffoldFileTheScaffolderDoesNotWrite(t *testing.T) {
 	root := tree(t, map[string]string{"README.md": doc})
 	wantOne(t, findingsFor(t, root, "README.md"), "backend/nope.txt", "does not create it")
 }
+
+func TestCommandUnknownFlag(t *testing.T) {
+	root := tree(t, map[string]string{"README.md": "```console\n$ ocp show backend --nope\n```\n"})
+	wantOne(t, findingsFor(t, root, "README.md"), "ocp show", "--nope")
+}
+
+func TestCommandUnknownCommand(t *testing.T) {
+	root := tree(t, map[string]string{"README.md": "```console\n$ ocp inspect backend\n```\n"})
+	wantOne(t, findingsFor(t, root, "README.md"), `unknown command "inspect"`)
+}
+
+// The rule verifies what the documentation claims, never what it omits.
+func TestUndocumentedSurfaceIsFine(t *testing.T) {
+	root := tree(t, map[string]string{"README.md": "```console\n$ ocp list\n```\n"})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+// A block marked illustrative is a demonstration — a typo the page explains, a
+// profile name passed through — and is not a claim about the command surface.
+func TestIllustrativeBlockIgnored(t *testing.T) {
+	doc := "<!-- docs:illustrative -->\n```console\n$ ocp bakend\n$ ocp backend run \"x\"\n```\n"
+	root := tree(t, map[string]string{"README.md": doc})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+func TestCommandAliasResolves(t *testing.T) {
+	root := tree(t, map[string]string{"README.md": "```console\n$ ocp mv backend api\n```\n"})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+func TestCommandFlagForms(t *testing.T) {
+	doc := "```console\n$ ocp show backend --json | jq -r .default_agent\n" +
+		"$ ocp exec backend -- opencode --anything\n" +
+		"$ ocp clear backend -f\n" +
+		"$ ocp --shared backend\n```\n"
+	root := tree(t, map[string]string{"README.md": doc})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+func TestRootFlagUnknown(t *testing.T) {
+	root := tree(t, map[string]string{"README.md": "```console\n$ ocp --nope backend\n```\n"})
+	wantOne(t, findingsFor(t, root, "README.md"), "unknown root flag", "--nope")
+}

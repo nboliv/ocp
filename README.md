@@ -26,6 +26,7 @@ at an empty directory and the 26 global agents still load.
 `ocp` solves this by building a shadow `$HOME` per profile — the details are in
 [How the isolation works](#how-the-isolation-works). The practical effect:
 
+<!-- docs:illustrative -->
 ```console
 $ opencode debug skill | jq length          # global install
 24
@@ -37,6 +38,7 @@ $ ocp new-profile debug skill | jq length   # isolated profile
 On top of that, the profiles live in a single directory, shell autocomplete
 discovers them by itself, and you never edit `.zshrc` to switch context again.
 
+<!-- docs:illustrative -->
 ```console
 $ ocp list
 * backend
@@ -107,6 +109,7 @@ echo 'source <(ocp completion bash)' >> ~/.bashrc
 Reload the shell (`exec $SHELL`) and `TAB` starts suggesting subcommands **and**
 the existing profiles, read from disk in real time:
 
+<!-- docs:illustrative -->
 ```console
 $ ocp <TAB>
 agents  clone  completion  current  list  new  path  plugins  skills   backend  backoffice  frontend
@@ -192,6 +195,7 @@ no interactive confirmation.
 Errors go to **stderr** with a non-zero exit code. When the profile does not
 exist, `ocp` lists the available ones as a suggestion:
 
+<!-- docs:illustrative -->
 ```console
 $ ocp bakend
 ocp: profile "bakend" not found in /Users/you/.config/opencode-profiles
@@ -207,6 +211,7 @@ $ echo $?
 Everything after the profile name goes straight to `opencode`, with `ocp`
 interpreting none of it:
 
+<!-- docs:illustrative -->
 ```bash
 ocp backend run "explain the billing module"
 ocp backend --model anthropic/claude-opus-5
@@ -580,6 +585,7 @@ delete? [y/N]:
 
 ### The result
 
+<!-- docs:illustrative -->
 ```console
 $ opencode debug skill | jq length          # global install
 24
@@ -592,6 +598,7 @@ A new profile does not see superpowers, ponytail, the Claude Code skills, nor
 anything from `~/.opencode`. It is exactly what you want in order to install
 different plugins in each profile and test them without interference:
 
+<!-- docs:illustrative -->
 ```bash
 ocp new test-plugin-x
 # edit the profile's opencode.json to install only plugin X
@@ -611,6 +618,7 @@ installer resolves the global directory from `$HOME` (verified: with `HOME`
 swapped it answers *"No global skills found"*), running it under the shadow HOME
 installs into the profile:
 
+<!-- docs:illustrative -->
 ```console
 $ ocp exec backend -- npx skills add mattpocock/skills -g -a opencode -s code-review -y
 ocp: npx skills add mattpocock/skills -g ... (HOME of profile "backend")
@@ -707,6 +715,7 @@ the two close every path anchored on the working directory.
 A strict V1 profile opens with both on. Measured on opencode 1.18.10, in the worst
 case — a directory inside the home, with no git repository above it:
 
+<!-- docs:illustrative -->
 ```console
 $ ocp measure debug skill | jq length    # ordinary profile
 37

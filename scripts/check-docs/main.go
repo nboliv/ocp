@@ -18,6 +18,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/spf13/cobra"
+
+	"github.com/nboliv/ocp/internal/cli"
 	"github.com/nboliv/ocp/internal/profile"
 )
 
@@ -80,6 +83,7 @@ func check(root string, docs []string) ([]finding, error) {
 	defer scaffolds.close()
 
 	lines := newLineCache()
+	surface := cliSurface()
 	var findings []finding
 	for _, doc := range docs {
 		data, err := os.ReadFile(filepath.Join(root, doc))
@@ -88,6 +92,7 @@ func check(root string, docs []string) ([]finding, error) {
 		}
 		findings = append(findings, checkCitations(root, doc, data, lines)...)
 		findings = append(findings, checkScaffold(doc, data, scaffolds)...)
+		findings = append(findings, checkCommands(doc, data, surface)...)
 	}
 	return findings, nil
 }
@@ -127,6 +132,204 @@ func checkCitations(root, doc string, data []byte, lines *lineCache) []finding {
 		}
 	}
 	return findings
+}
+
+// illustrativeMarker marks a fenced block whose `ocp` lines are not claims
+// about the command surface: a profile passed through to opencode, a typo the
+// page is demonstrating, shell completion.
+var illustrativeMarker = regexp.MustCompile(`^<!--\s*docs:illustrative\s*-->$`)
+
+const illustrativeMarkerText = "<!-- docs:illustrative -->"
+
+// surface is the command tree the binary actually exposes, read from the same
+// constructor the binary runs.
+type surface struct {
+	commands map[string]*cobra.Command
+	root     map[string]bool
+}
+
+func cliSurface() *surface {
+	root := cli.NewRootCmd(&cli.Env{})
+	s := &surface{commands: map[string]*cobra.Command{}, root: map[string]bool{}}
+	for _, name := range cli.RootFlags() {
+		s.root[name] = true
+	}
+	var walk func(*cobra.Command, string)
+	walk = func(c *cobra.Command, path string) {
+		s.commands[path] = c
+		for _, alias := range c.Aliases {
+			s.commands[joinPath(path, alias)] = c
+		}
+		for _, child := range c.Commands() {
+			walk(child, joinPath(path, child.Name()))
+		}
+	}
+	walk(root, "")
+	delete(s.commands, "")
+	return s
+}
+
+func joinPath(path, name string) string {
+	if path == "" {
+		return name
+	}
+	return path + " " + name
+}
+
+// resolve follows the longest path the tree knows and returns it with what is
+// left: the arguments and the flags.
+func (s *surface) resolve(args []string) (string, []string) {
+	path := ""
+	for i, arg := range args {
+		if strings.HasPrefix(arg, "-") {
+			return path, args[i:]
+		}
+		candidate := joinPath(path, arg)
+		if _, ok := s.commands[candidate]; !ok {
+			return path, args[i:]
+		}
+		path = candidate
+	}
+	return path, nil
+}
+
+// accepts reports whether the command at path takes the flag as written.
+func (s *surface) accepts(path, flag string) bool {
+	c, ok := s.commands[path]
+	if !ok {
+		return false
+	}
+	switch {
+	case strings.HasPrefix(flag, "--"):
+		return c.Flags().Lookup(strings.TrimPrefix(flag, "--")) != nil
+	case len(flag) == 2 && strings.HasPrefix(flag, "-"):
+		return c.Flags().ShorthandLookup(string(flag[1])) != nil
+	}
+	return false
+}
+
+// checkCommands holds every `ocp` line to the command tree, unless the block
+// it sits in is marked illustrative.
+func checkCommands(doc string, data []byte, s *surface) []finding {
+	lines := strings.Split(string(data), "\n")
+	illustrative := illustrativeLines(lines)
+	var findings []finding
+	for i, line := range lines {
+		if illustrative[i] {
+			continue
+		}
+		args, ok := invocation(line)
+		if !ok || len(args) == 0 {
+			continue
+		}
+		path, rest := s.resolve(args)
+		if path == "" {
+			if strings.HasPrefix(args[0], "-") {
+				if name := flagName(args[0]); !s.root[name] {
+					findings = append(findings, finding{doc, i + 1, "unknown root flag " + name})
+				}
+				continue
+			}
+			findings = append(findings, finding{doc, i + 1, fmt.Sprintf(
+				"unknown command %q — if this line shows something else, mark the block with %s",
+				args[0], illustrativeMarkerText)})
+			continue
+		}
+		for _, arg := range rest {
+			if arg == "--" {
+				break
+			}
+			if !strings.HasPrefix(arg, "-") {
+				continue
+			}
+			if name := flagName(arg); !s.accepts(path, name) {
+				findings = append(findings, finding{doc, i + 1, fmt.Sprintf("`ocp %s` does not accept %s", path, name)})
+			}
+		}
+	}
+	return findings
+}
+
+// illustrativeLines flags every line inside a block the page marked as not a
+// claim about the CLI.
+func illustrativeLines(lines []string) []bool {
+	marked := make([]bool, len(lines))
+	for i, line := range lines {
+		if !illustrativeMarker.MatchString(strings.TrimSpace(line)) {
+			continue
+		}
+		open := i + 1
+		for open < len(lines) && strings.TrimSpace(lines[open]) == "" {
+			open++
+		}
+		if open == len(lines) || !strings.HasPrefix(strings.TrimSpace(lines[open]), "```") {
+			continue
+		}
+		for j := open + 1; j < len(lines) && strings.TrimSpace(lines[j]) != "```"; j++ {
+			marked[j] = true
+		}
+	}
+	return marked
+}
+
+// invocation returns the arguments of an `ocp` command line, or false when the
+// line is prose that merely mentions it.
+func invocation(line string) ([]string, bool) {
+	s := strings.TrimSpace(line)
+	s = strings.TrimSpace(strings.TrimPrefix(s, "$ "))
+	if s != "ocp" && !strings.HasPrefix(s, "ocp ") && !strings.HasPrefix(s, "ocp\t") {
+		return nil, false
+	}
+	rest := strings.TrimSpace(strings.TrimPrefix(s, "ocp"))
+	if i := strings.Index(rest, "|"); i >= 0 {
+		rest = rest[:i]
+	}
+	return splitArgs(rest), true
+}
+
+// splitArgs splits a shell line, honouring quotes so a quoted argument is one
+// token, and dropping everything after a `#` comment.
+func splitArgs(s string) []string {
+	var out []string
+	var cur strings.Builder
+	var quote rune
+	started := false
+	flush := func() {
+		if started {
+			out = append(out, cur.String())
+			cur.Reset()
+			started = false
+		}
+	}
+	for _, r := range s {
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				cur.WriteRune(r)
+			}
+		case r == '"' || r == '\'':
+			quote = r
+			started = true
+		case r == ' ' || r == '\t':
+			flush()
+		case r == '#' && !started:
+			return out
+		default:
+			cur.WriteRune(r)
+			started = true
+		}
+	}
+	flush()
+	return out
+}
+
+func flagName(arg string) string {
+	if i := strings.Index(arg, "="); i >= 0 {
+		return arg[:i]
+	}
+	return arg
 }
 
 // scaffoldMarker names the profile file a fenced block has to reproduce. The

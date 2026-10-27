@@ -3,6 +3,7 @@ package launch
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -11,6 +12,12 @@ import (
 
 	"github.com/nboliv/ocp/internal/profile"
 )
+
+// envDisable is the variable the installed launcher honors by exec'ing the
+// real binary directly. The version probe needs it: the wrapper calls
+// "ocp activate", whose engine resolution probes this same command, so without
+// it "opencode" on PATH would resolve back to the wrapper and recurse.
+const envDisable = "OCP_DISABLE"
 
 // verifiedOpenCodeMin is the oldest OpenCode version whose isolation behavior
 // was verified (see README "How the isolation works").
@@ -22,7 +29,9 @@ var versionPattern = regexp.MustCompile(`(?:^|\s)v?(\d+)\.(\d+)\.(\d+)(?:\s|$)`)
 func OpenCodeVersion(bin string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, bin, "--version").CombinedOutput()
+	cmd := exec.CommandContext(ctx, bin, "--version")
+	cmd.Env = append(os.Environ(), envDisable+"=1")
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", err
 	}

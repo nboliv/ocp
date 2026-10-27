@@ -3,8 +3,9 @@
 > **Note (English):** this is a design-history document, kept in Portuguese. It
 > records the architectural review that shaped the current package layout and
 > why each change was made. It is not a user guide — see
-> [README.md](../README.md) for that. Some file paths cited below predate the
-> refactor (`cmd/ocp/*.go`, `internal/cmdutil`) and now live in `internal/cli`.
+> [README.md](../README.md) for that. The file paths below point at where each
+> concern lives today, after the refactor; the prose around them describes the
+> state the review found.
 
 
 Análise do código em `cmd/ocp`, `internal/profile`, `internal/cmdutil` e
@@ -64,8 +65,8 @@ três arquivos:
 | `Label()` | `internal/profile/kind.go:74` |
 | `Suffix()` | `internal/profile/kind.go:90` |
 | `scanEntry()` | `internal/profile/kind.go:157` |
-| `kindUse` | `cmd/ocp/kindcmd.go:16` |
-| `pluginExts` | `internal/profile/plugin.go:4` |
+| `kindTexts` | `internal/cli/text.go:28` |
+| `pluginExts` | `internal/profile/kind.go:226` |
 
 São cinco `switch k` sobre o mesmo valor, o que é o sinal clássico de que os
 dados deveriam estar em uma tabela. Esquecer um deles não quebra a compilação:
@@ -110,8 +111,8 @@ var kinds = []kindSpec{
 ```
 
 `AllKinds`, `ParseKind`, `Dirs`, `PrimaryDir`, `Label` e `scanEntry` viram
-funções de três linhas sobre `kinds`, e `newKindCmd` (`cmd/ocp/kindcmd.go:25`)
-deixa de precisar do mapa `kindUse` — o `Use` sai do spec.
+funções de três linhas sobre `kinds`, e `newKindCmd` (`internal/cli/kindcmd.go:19`)
+deixa de precisar do mapa de textos — o `Use` sai do spec.
 
 **Resultado:** um tipo novo passa a ser **uma linha na tabela** (mais um scanner,
 se o formato for inédito). O `for _, k := range profile.AllKinds` que já existe
@@ -182,9 +183,9 @@ A ordem de precedência que decide qual perfil um `ocp` sem argumentos abre
 (`.ocp` do projeto → `OCP_PROFILE` → último usado/menu) está implementada
 **duas vezes**, com comportamentos ligeiramente diferentes:
 
-- `cmd/ocp/root.go:163` (`selectProfile`) — erra se o vínculo aponta para perfil
+- `internal/cli/root.go:252` (`selectProfile`) — erra se o vínculo aponta para perfil
   inexistente, imprime o vínculo no stderr, cai no menu interativo.
-- `cmd/ocp/doctor.go:262` (`effectiveProfile`) — ignora erros, não valida
+- `internal/cli/doctor.go:320` (`effectiveProfile`) — ignora erros, não valida
   existência, devolve `""` quando só o menu decidiria.
 
 O comentário em `doctor.go:259-261` já admite a duplicação ("na mesma ordem do
@@ -319,8 +320,8 @@ return nil, fmt.Errorf("%s\nnenhum%s %s neste perfil", msg,
     strings.TrimSuffix(k.Suffix(), "o"), singular)
 ```
 
-O mesmo truque aparece do outro lado da fronteira, em `cmd/ocp/kindcmd.go:159`
-(`feminine`), e `Kind.Label()`/`Kind.Suffix()` (`kind.go:74,90`) são
+O mesmo truque aparece do outro lado da fronteira, em `internal/cli/text.go:64`
+(`pluralize`), e `Kind.Label()`/`Kind.Suffix()` (`kind.go:74,90`) são
 apresentação pt-BR morando no domínio.
 
 Três consequências:
@@ -409,8 +410,9 @@ Quatro duplicações mecânicas, todas verificáveis:
    (`home.go:223`) e `cmdutil.WithEnv` (`launcher.go:94`) são a mesma função,
    escrita duas vezes (uma com `strings.HasPrefix`, outra com fatiamento
    manual). `sandbox.lookupEnv` (`home.go:213`) não tem par público.
-2. **`isRepoRoot`:** duplicada em `sandbox/cwd.go:104` e `profile/bind.go:121`,
-   com a constante `.git` em um e literal no outro.
+2. **`vcs.IsRepoRoot`:** o mesmo laço de subida até a raiz do repositório está
+   escrito duas vezes, em `internal/sandbox/cwd.go:52` e
+   `internal/profile/bind.go:64`.
 3. **Chaves XDG cruas** espalhadas por quatro arquivos: `profile.go:425`,
    `data.go:107`, `home.go:188-208`, `launch.go:84`.
 4. **Descoberta de diretório base:** `DefaultConfigDir` (`profile.go:424`) e

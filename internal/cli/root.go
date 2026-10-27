@@ -142,8 +142,10 @@ func closestCommand(candidates []string, typed string) string {
 }
 
 // editDistance is the Levenshtein distance between a and b, one row at a time.
-// Command names are ASCII, so counting bytes is enough.
+// It ignores case, like the threshold that produced the candidates: command
+// names are ASCII, so counting bytes is enough.
 func editDistance(a, b string) int {
+	a, b = strings.ToLower(a), strings.ToLower(b)
 	prev := make([]int, len(b)+1)
 	cur := make([]int, len(b)+1)
 	for j := range prev {

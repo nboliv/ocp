@@ -442,15 +442,19 @@ func TestUnknownCommandIsAnError(t *testing.T) {
 }
 
 // The suggestion is the closest command, not cobra's first candidate: "shw" is
-// one edit from "show" and two from "new", which is registered first.
+// one edit from "show" and two from "new", which is registered first. Case does
+// not change the answer, because the candidates come from a case-insensitive
+// threshold.
 func TestUnknownCommandSuggestsTheClosest(t *testing.T) {
-	h := newHarness(t)
-	_, err := h.run("shw")
-	if err == nil {
-		t.Fatal("ocp shw should fail")
-	}
-	if !strings.Contains(err.Error(), `did you mean "show"?`) {
-		t.Errorf("error = %v, want a suggestion of show", err)
+	for _, typed := range []string{"shw", "SHW"} {
+		h := newHarness(t)
+		_, err := h.run(typed)
+		if err == nil {
+			t.Fatalf("ocp %s should fail", typed)
+		}
+		if !strings.Contains(err.Error(), `did you mean "show"?`) {
+			t.Errorf("ocp %s: error = %v, want a suggestion of show", typed, err)
+		}
 	}
 }
 

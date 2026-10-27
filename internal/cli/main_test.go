@@ -441,6 +441,19 @@ func TestUnknownCommandIsAnError(t *testing.T) {
 	}
 }
 
+// The suggestion is the closest command, not cobra's first candidate: "shw" is
+// one edit from "show" and two from "new", which is registered first.
+func TestUnknownCommandSuggestsTheClosest(t *testing.T) {
+	h := newHarness(t)
+	_, err := h.run("shw")
+	if err == nil {
+		t.Fatal("ocp shw should fail")
+	}
+	if !strings.Contains(err.Error(), `did you mean "show"?`) {
+		t.Errorf("error = %v, want a suggestion of show", err)
+	}
+}
+
 func TestOpenMissingProfileDoesNotLaunch(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")

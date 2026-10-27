@@ -121,10 +121,46 @@ func runRoot(cmd *cobra.Command, env *Env, args []string) error {
 // command, so a token that names none is an error — not a profile.
 func unknownCommand(cmd *cobra.Command, name string) error {
 	msg := fmt.Sprintf("unknown command %q", name)
-	if suggestions := cmd.SuggestionsFor(name); len(suggestions) > 0 {
-		msg += fmt.Sprintf(" — did you mean %q?", suggestions[0])
+	if suggestion := closestCommand(cmd.SuggestionsFor(name), name); suggestion != "" {
+		msg += fmt.Sprintf(" — did you mean %q?", suggestion)
 	}
 	return errors.New(msg + ` — run "ocp --help" to see the commands`)
+}
+
+// closestCommand picks the suggestion with the fewest edits. Cobra returns its
+// candidates in registration order, which is not what a person expects: "shw"
+// has both "new" (two edits) and "show" (one).
+func closestCommand(candidates []string, typed string) string {
+	best := ""
+	bestDistance := 0
+	for _, c := range candidates {
+		if d := editDistance(typed, c); best == "" || d < bestDistance {
+			best, bestDistance = c, d
+		}
+	}
+	return best
+}
+
+// editDistance is the Levenshtein distance between a and b, one row at a time.
+// Command names are ASCII, so counting bytes is enough.
+func editDistance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	cur := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(b)]
 }
 
 func newOpenCmd(env *Env) *cobra.Command {

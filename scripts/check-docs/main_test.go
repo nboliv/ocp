@@ -1,0 +1,121 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// tree writes files under a temporary root and returns it.
+func tree(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	for name, body := range files {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func findingsFor(t *testing.T, root string, docs ...string) []string {
+	t.Helper()
+	got, err := check(root, docs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make([]string, len(got))
+	for i, f := range got {
+		out[i] = f.String()
+	}
+	return out
+}
+
+func wantOne(t *testing.T, got []string, parts ...string) {
+	t.Helper()
+	if len(got) != 1 {
+		t.Fatalf("findings = %v, want exactly one", got)
+	}
+	for _, part := range parts {
+		if !strings.Contains(got[0], part) {
+			t.Errorf("%q does not mention %q", got[0], part)
+		}
+	}
+}
+
+func TestCitationMissingFile(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md":             "See `internal/gone/file.go:3` for the detail.\n",
+		"internal/kept/file.go": "package kept\n",
+	})
+	wantOne(t, findingsFor(t, root, "README.md"), "README.md:1:", "internal/gone/file.go", "no such file")
+}
+
+func TestCitationLineOutOfRange(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md":             "See `internal/kept/file.go:5`.\n",
+		"internal/kept/file.go": "package kept\n",
+	})
+	wantOne(t, findingsFor(t, root, "README.md"), "internal/kept/file.go:5", "1 lines")
+}
+
+func TestCitationRangeEndOutOfRange(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md":             "See `internal/kept/file.go:1-9`.\n",
+		"internal/kept/file.go": "package kept\n",
+	})
+	wantOne(t, findingsFor(t, root, "README.md"), "internal/kept/file.go:9", "1 lines")
+}
+
+func TestCitationValid(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md":             "See `internal/kept/file.go:1` and `internal/kept/file.go:1-1`.\n",
+		"internal/kept/file.go": "package kept\n",
+	})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+// A bare file name names no directory, so the rule cannot resolve it without
+// guessing; it is skipped rather than reported.
+func TestCitationIgnoresBareName(t *testing.T) {
+	root := tree(t, map[string]string{"README.md": "See `root.go:72`.\n"})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+// The rules apply per file, so a citation broken in one language and not the
+// other is reported against the file that carries it.
+func TestBothReadmesScanned(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md":             "See `internal/kept/file.go:1`.\n",
+		"README.pt-BR.md":       "Veja `internal/gone/file.go:1`.\n",
+		"internal/kept/file.go": "package kept\n",
+	})
+	got := findingsFor(t, root, "README.md", "README.pt-BR.md")
+	wantOne(t, got, "README.pt-BR.md:1:", "internal/gone/file.go")
+}
+
+func TestIdempotent(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md":             "See `internal/gone/file.go:3` and `internal/kept/file.go:1`.\n",
+		"internal/kept/file.go": "package kept\n",
+	})
+	first := findingsFor(t, root, "README.md")
+	second := findingsFor(t, root, "README.md")
+	if !reflect.DeepEqual(first, second) {
+		t.Errorf("second run = %v, want %v", second, first)
+	}
+	body, err := os.ReadFile(filepath.Join(root, "internal/kept/file.go"))
+	if err != nil || string(body) != "package kept\n" {
+		t.Errorf("the tree changed under the checker: %q, %v", body, err)
+	}
+}

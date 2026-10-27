@@ -37,7 +37,8 @@ Enable the hooks once:
 git config core.hooksPath .githooks
 ```
 
-Before each commit, the pre-commit hook runs `make fix` and then `make test`.
+Before each commit, the pre-commit hook runs `make fix`, then `make docs`, then
+`make test`.
 On a feature branch, `make fix` applies modernizers only to packages containing
 staged Go files, while `make fix-check` covers every package changed on the
 branch, committed or staged; on `master`, both check the whole module. Rewritten
@@ -53,6 +54,7 @@ Run what CI runs:
 ```bash
 make lint
 make fix-check
+make docs
 go test -race -shuffle=on -count=2 ./...
 go build -trimpath -buildvcs=false ./...
 go mod tidy
@@ -69,6 +71,17 @@ checks before publishing, so a broken tag cannot ship.
 The CLI runs one command per process and keeps no shared mutable state between
 invocations, so there is no concurrency surface to test today; that changes the
 moment a command starts spawning workers, and the test should land with it.
+
+## Documentation
+
+`make docs` fails when the Markdown disagrees with the code: a `` `path:line` ``
+citation that resolves to nothing, a block marked `<!-- docs:scaffold ... -->`
+that no longer matches what `ocp new` writes, or an `ocp` command line naming a
+command or flag the CLI does not have. A block that demonstrates something else
+— a typo the page explains, a profile name passed through to opencode, shell
+completion — carries `<!-- docs:illustrative -->` and is not checked. Both
+`README.md` and `README.pt-BR.md` are checked, so a change that updates one
+language and not the other fails.
 
 ## Pinned tool and action versions
 

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -89,10 +90,8 @@ func ParseKind(s string) (Kind, error) {
 		if want == spec.cli || want == string(spec.kind) {
 			return spec.kind, nil
 		}
-		for _, name := range append(spec.dirs, spec.aliases...) {
-			if want == name {
-				return spec.kind, nil
-			}
+		if slices.Contains(append(spec.dirs, spec.aliases...), want) {
+			return spec.kind, nil
 		}
 	}
 	names := make([]string, 0, len(kindSpecs))

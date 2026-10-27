@@ -22,6 +22,11 @@ Preparing the first public release.
   symlink cycle that crashed watchers scanning `~/.config` or the home (VSCode's
   renderer died with OOM, "window terminated unexpectedly, code 5"). Existing
   shadows self-heal: the stale link is pruned on the next launch of each profile.
+- The installed `opencode` launcher now applies the profile bound to the
+  directory. `ocp activate` failed to parse its own `--shell`, `--json` and
+  `--help` flags, so the wrapper's activation call exited 1 and `opencode`
+  started with the machine's real `HOME`. The version probe also disables the
+  launcher (`OCP_DISABLE`) instead of recursing through it.
 
 ### Added
 

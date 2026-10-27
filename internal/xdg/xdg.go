@@ -80,8 +80,8 @@ func Set(env []string, key, value string) []string {
 func Lookup(env []string, key string) string {
 	prefix := key + "="
 	for _, kv := range env {
-		if strings.HasPrefix(kv, prefix) {
-			return strings.TrimPrefix(kv, prefix)
+		if after, ok := strings.CutPrefix(kv, prefix); ok {
+			return after
 		}
 	}
 	return ""

@@ -340,7 +340,7 @@ func TestKindRemoveTouchesOnlyTheProfile(t *testing.T) {
 		{"plugins", "rm", "backend", "hooks", "-f"},
 	} {
 		out := h.mustRun(args...)
-		for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		for line := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
 			if path, ok := strings.CutPrefix(line, "removed "); ok {
 				if !strings.HasPrefix(path, h.store.Path("backend")) {
 					t.Errorf("removed a path outside the profile: %q", path)

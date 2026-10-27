@@ -224,3 +224,52 @@ func TestRootFlagUnknown(t *testing.T) {
 	root := tree(t, map[string]string{"README.md": "```console\n$ ocp --nope backend\n```\n"})
 	wantOne(t, findingsFor(t, root, "README.md"), "unknown root flag", "--nope")
 }
+
+// Every leading root flag is a claim, not just the first one on the line.
+func TestRootFlagAfterAValidOne(t *testing.T) {
+	root := tree(t, map[string]string{"README.md": "```console\n$ ocp --shared --nope backend\n```\n"})
+	wantOne(t, findingsFor(t, root, "README.md"), "unknown root flag", "--nope")
+}
+
+// An alias names the same command at its parent's level: `ls` is `list`, not
+// `list ls`.
+func TestAliasAtParentLevel(t *testing.T) {
+	doc := "```console\n$ ocp ls --json\n$ ocp move backend api\n$ ocp rm api\n$ ocp agents remove backend reviewer\n```\n"
+	root := tree(t, map[string]string{"README.md": doc})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+// Cobra adds help and completion lazily; the surface has to know them or the
+// documentation that shows them looks like a typo.
+func TestHelpAndCompletionCommands(t *testing.T) {
+	doc := "```console\n$ ocp completion bash\n$ ocp list --help\n$ ocp help list\n```\n"
+	root := tree(t, map[string]string{"README.md": doc})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+func TestArityTooManyArguments(t *testing.T) {
+	root := tree(t, map[string]string{"README.md": "```console\n$ ocp list extra\n```\n"})
+	wantOne(t, findingsFor(t, root, "README.md"), "`ocp list` takes no arguments", "passes 1")
+}
+
+// A nested command that disappears leaves its name behind as a positional
+// argument, so the arity of the command that remains is what catches it.
+func TestArityCatchesRemovedNestedCommand(t *testing.T) {
+	doc := "```console\n$ ocp agents rm backend reviewer\n$ ocp agents backend reviewer\n```\n"
+	root := tree(t, map[string]string{"README.md": doc})
+	got := findingsFor(t, root, "README.md")
+	wantOne(t, got, "README.md:3:", "`ocp agents` takes 1 argument", "passes 2")
+}
+
+// A bare name is only knowable when that file sits at the repository root.
+func TestCitationBareNameAtRoot(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md": "See `Makefile:1` and `Makefile:999` and `root.go:72`.\n",
+		"Makefile":  "all:\n\ttrue\n",
+	})
+	wantOne(t, findingsFor(t, root, "README.md"), "Makefile:999", "2 lines")
+}

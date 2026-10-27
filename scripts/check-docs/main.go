@@ -109,8 +109,13 @@ func checkCitations(root, doc string, data []byte, lines *lineCache) []finding {
 	for i, line := range strings.Split(string(data), "\n") {
 		for _, match := range citationPattern.FindAllStringSubmatch(line, -1) {
 			path, first, last := match[1], match[2], match[3]
+			// A bare name points at no directory, so it is only knowable when
+			// that file sits at the repository root: `Makefile:9` resolves,
+			// `root.go:72` is skipped rather than guessed.
 			if !strings.Contains(path, "/") {
-				continue
+				if _, err := os.Stat(filepath.Join(root, path)); err != nil {
+					continue
+				}
 			}
 			total, err := lines.count(filepath.Join(root, path))
 			if err != nil {
@@ -150,15 +155,26 @@ type surface struct {
 
 func cliSurface() *surface {
 	root := cli.NewRootCmd(&cli.Env{})
+	// Cobra adds help and completion lazily, during Execute; without them the
+	// documented `ocp help` and `ocp completion bash` would look like typos.
+	root.InitDefaultHelpCmd()
+	root.InitDefaultCompletionCmd()
 	s := &surface{commands: map[string]*cobra.Command{}, root: map[string]bool{}}
 	for _, name := range cli.RootFlags() {
 		s.root[name] = true
 	}
 	var walk func(*cobra.Command, string)
 	walk = func(c *cobra.Command, path string) {
+		c.InitDefaultHelpFlag()
 		s.commands[path] = c
+		parent := ""
+		if i := strings.LastIndex(path, " "); i >= 0 {
+			parent = path[:i]
+		}
+		// An alias names the same command at its parent's level ("ls" beside
+		// "list"), not beneath its canonical path.
 		for _, alias := range c.Aliases {
-			s.commands[joinPath(path, alias)] = c
+			s.commands[joinPath(parent, alias)] = c
 		}
 		for _, child := range c.Commands() {
 			walk(child, joinPath(path, child.Name()))
@@ -225,8 +241,15 @@ func checkCommands(doc string, data []byte, s *surface) []finding {
 		path, rest := s.resolve(args)
 		if path == "" {
 			if strings.HasPrefix(args[0], "-") {
-				if name := flagName(args[0]); !s.root[name] {
-					findings = append(findings, finding{doc, i + 1, "unknown root flag " + name})
+				// Every leading flag is checked, not just the first: a run like
+				// `ocp --shared --nope backend` used to pass.
+				for _, arg := range args {
+					if !strings.HasPrefix(arg, "-") {
+						break
+					}
+					if name := flagName(arg); !s.root[name] {
+						findings = append(findings, finding{doc, i + 1, "unknown root flag " + name})
+					}
 				}
 				continue
 			}
@@ -246,8 +269,96 @@ func checkCommands(doc string, data []byte, s *surface) []finding {
 				findings = append(findings, finding{doc, i + 1, fmt.Sprintf("`ocp %s` does not accept %s", path, name)})
 			}
 		}
+		// The positional count is what catches a removed nested command: with
+		// `agents rm` gone, `ocp agents rm backend reviewer` resolves to
+		// `agents` and hands it three arguments where it takes one.
+		command := s.commands[path]
+		got := positionals(command, rest)
+		if min, max, unbounded := arity(command); got < min || (!unbounded && got > max) {
+			findings = append(findings, finding{doc, i + 1, fmt.Sprintf(
+				"`ocp %s` takes %s, the line passes %d", path, arityText(min, max, unbounded), got)})
+		}
 	}
 	return findings
+}
+
+// arity reads the positional shape out of the command's Use string, the only
+// place cobra keeps it: `<x>` required, `[x]` optional, a trailing `...`
+// unbounded. The literal `[--]` separator is not a positional.
+func arity(c *cobra.Command) (min, max int, unbounded bool) {
+	fields := strings.Fields(c.Use)
+	if len(fields) > 0 {
+		fields = fields[1:]
+	}
+	for _, field := range fields {
+		if field == "--" || field == "[--]" {
+			continue
+		}
+		if field[0] != '<' && field[0] != '[' {
+			continue
+		}
+		if field[0] == '<' {
+			min++
+		}
+		if strings.HasSuffix(field, "...") || strings.HasSuffix(field, "...]") {
+			unbounded = true
+			continue
+		}
+		max++
+	}
+	return min, max, unbounded
+}
+
+func arityText(min, max int, unbounded bool) string {
+	plural := func(n int) string {
+		if n == 1 {
+			return ""
+		}
+		return "s"
+	}
+	switch {
+	case min == 0 && max == 0 && !unbounded:
+		return "no arguments"
+	case unbounded:
+		return fmt.Sprintf("at least %d argument%s", min, plural(min))
+	case min == max:
+		return fmt.Sprintf("%d argument%s", min, plural(min))
+	case min == 0:
+		return fmt.Sprintf("at most %d argument%s", max, plural(max))
+	}
+	return fmt.Sprintf("%d to %d arguments", min, max)
+}
+
+// positionals counts the arguments the line passes, skipping flags and the
+// values of the flags that take one.
+func positionals(c *cobra.Command, args []string) int {
+	count := 0
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			return count + len(args) - i - 1
+		}
+		if !strings.HasPrefix(arg, "-") {
+			count++
+			continue
+		}
+		if strings.Contains(arg, "=") {
+			continue
+		}
+		name := strings.TrimLeft(flagName(arg), "-")
+		takesValue := false
+		if strings.HasPrefix(arg, "--") {
+			flag := c.Flags().Lookup(name)
+			takesValue = flag != nil && flag.NoOptDefVal == ""
+		} else if name != "" {
+			flag := c.Flags().ShorthandLookup(name[:1])
+			takesValue = flag != nil && flag.NoOptDefVal == ""
+		}
+		if takesValue && i+1 < len(args) {
+			i++
+		}
+	}
+	return count
 }
 
 // illustrativeLines flags every line inside a block the page marked as not a

@@ -376,6 +376,7 @@ configuração global funciona sem reorganizar nada.
 
 `ocp new backend` gera:
 
+<!-- docs:scaffold backend/opencode.json -->
 ```jsonc
 // backend/opencode.json
 {
@@ -384,6 +385,7 @@ configuração global funciona sem reorganizar nada.
 }
 ```
 
+<!-- docs:scaffold backend/agent/backend.md -->
 ```markdown
 <!-- backend/agent/backend.md -->
 ---

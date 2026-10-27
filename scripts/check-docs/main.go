@@ -17,6 +17,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/nboliv/ocp/internal/profile"
 )
 
 func main() {
@@ -71,6 +73,12 @@ func trackedMarkdown(root string) ([]string, error) {
 
 // check runs every rule over the given Markdown, each path relative to root.
 func check(root string, docs []string) ([]finding, error) {
+	scaffolds, err := newScaffolder()
+	if err != nil {
+		return nil, err
+	}
+	defer scaffolds.close()
+
 	lines := newLineCache()
 	var findings []finding
 	for _, doc := range docs {
@@ -79,6 +87,7 @@ func check(root string, docs []string) ([]finding, error) {
 			return nil, err
 		}
 		findings = append(findings, checkCitations(root, doc, data, lines)...)
+		findings = append(findings, checkScaffold(doc, data, scaffolds)...)
 	}
 	return findings, nil
 }
@@ -118,6 +127,140 @@ func checkCitations(root, doc string, data []byte, lines *lineCache) []finding {
 		}
 	}
 	return findings
+}
+
+// scaffoldMarker names the profile file a fenced block has to reproduce. The
+// comment renders as nothing; the path is relative to the profiles root, so
+// the first segment is the profile `ocp new` is asked for.
+var scaffoldMarker = regexp.MustCompile(`^<!--\s*docs:scaffold\s+(\S+)\s*-->$`)
+
+// scaffolder produces each documented scaffold once, in a throwaway profiles
+// root, so a block is compared against the binary's actual output.
+type scaffolder struct {
+	root    string
+	created map[string]string
+}
+
+func newScaffolder() (*scaffolder, error) {
+	root, err := os.MkdirTemp("", "check-docs-")
+	if err != nil {
+		return nil, err
+	}
+	return &scaffolder{root: root, created: map[string]string{}}, nil
+}
+
+func (s *scaffolder) close() { os.RemoveAll(s.root) }
+
+// content returns the lines `ocp new` writes for a profiles-root-relative
+// path, creating that profile the first time it is asked for.
+func (s *scaffolder) content(path string) ([]string, error) {
+	name, inside, ok := strings.Cut(path, "/")
+	if !ok {
+		return nil, fmt.Errorf("the marker wants <profile>/<file>")
+	}
+	dir, ok := s.created[name]
+	if !ok {
+		created, err := profile.NewStore(s.root).Create(name)
+		if err != nil {
+			return nil, err
+		}
+		s.created[name] = created
+		dir = created
+	}
+	data, err := os.ReadFile(filepath.Join(dir, inside))
+	if err != nil {
+		return nil, fmt.Errorf("`ocp new` does not create it")
+	}
+	return splitLines(string(data)), nil
+}
+
+// checkScaffold compares every marked block against what the scaffolder
+// writes. A block without a marker is somebody's illustration and passes.
+func checkScaffold(doc string, data []byte, s *scaffolder) []finding {
+	var findings []finding
+	lines := strings.Split(string(data), "\n")
+	for i, line := range lines {
+		match := scaffoldMarker.FindStringSubmatch(strings.TrimSpace(line))
+		if match == nil {
+			continue
+		}
+		path := match[1]
+		open := i + 1
+		for open < len(lines) && strings.TrimSpace(lines[open]) == "" {
+			open++
+		}
+		if open == len(lines) || !strings.HasPrefix(strings.TrimSpace(lines[open]), "```") {
+			findings = append(findings, finding{doc, i + 1, path + ": the marker is not followed by a code block"})
+			continue
+		}
+		closing := open + 1
+		for closing < len(lines) && strings.TrimSpace(lines[closing]) != "```" {
+			closing++
+		}
+		if closing == len(lines) {
+			findings = append(findings, finding{doc, i + 1, path + ": the code block is not closed"})
+			continue
+		}
+		body, problem := stripAnnotation(lines[open+1:closing], path)
+		if problem != "" {
+			findings = append(findings, finding{doc, open + 1, problem})
+			continue
+		}
+		want, err := s.content(path)
+		if err != nil {
+			findings = append(findings, finding{doc, i + 1, path + ": " + err.Error()})
+			continue
+		}
+		if n := firstDifference(want, body); n > 0 {
+			findings = append(findings, finding{doc, i + 1, fmt.Sprintf("%s: differs from `ocp new` at line %d", path, n)})
+		}
+	}
+	return findings
+}
+
+// A block may open with the path it shows, as `// backend/opencode.json` or
+// `<!-- backend/agent/backend.md -->`. That line is a caption, not content,
+// so it is dropped — but only when it names the same file as the marker.
+func stripAnnotation(body []string, path string) ([]string, string) {
+	if len(body) == 0 {
+		return body, ""
+	}
+	line := strings.TrimSpace(body[0])
+	var annotation string
+	switch {
+	case strings.HasPrefix(line, "//"):
+		annotation = strings.TrimSpace(strings.TrimPrefix(line, "//"))
+	case strings.HasPrefix(line, "<!--") && strings.HasSuffix(line, "-->"):
+		annotation = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(line, "<!--"), "-->"))
+	default:
+		return body, ""
+	}
+	if annotation != path {
+		return body, fmt.Sprintf("%s: the block opens with %q, which is not its path", path, annotation)
+	}
+	return body[1:], ""
+}
+
+// firstDifference returns the 1-based number of the first line that differs,
+// counting a short block as differing at its first missing line; 0 means equal.
+func firstDifference(want, got []string) int {
+	for i := 0; i < len(want) && i < len(got); i++ {
+		if want[i] != got[i] {
+			return i + 1
+		}
+	}
+	if len(want) != len(got) {
+		return min(len(want), len(got)) + 1
+	}
+	return 0
+}
+
+func splitLines(s string) []string {
+	s = strings.TrimSuffix(s, "\n")
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "\n")
 }
 
 // lineCache counts the lines of each cited file once, and remembers the ones

@@ -387,6 +387,7 @@ configuration works without reorganizing anything.
 
 `ocp new backend` generates:
 
+<!-- docs:scaffold backend/opencode.json -->
 ```jsonc
 // backend/opencode.json
 {
@@ -395,6 +396,7 @@ configuration works without reorganizing anything.
 }
 ```
 
+<!-- docs:scaffold backend/agent/backend.md -->
 ```markdown
 <!-- backend/agent/backend.md -->
 ---

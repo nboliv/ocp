@@ -119,3 +119,57 @@ func TestIdempotent(t *testing.T) {
 		t.Errorf("the tree changed under the checker: %q, %v", body, err)
 	}
 }
+
+const scaffoldDoc = "`ocp new backend` generates:\n\n" +
+	"<!-- docs:scaffold backend/opencode.json -->\n" +
+	"```jsonc\n// backend/opencode.json\n{\n" +
+	"  \"$schema\": \"https://opencode.ai/config.json\",\n" +
+	"  \"default_agent\": \"backend\"\n}\n```\n"
+
+const agentDoc = "<!-- docs:scaffold backend/agent/backend.md -->\n" +
+	"```markdown\n<!-- backend/agent/backend.md -->\n---\nname: backend\n" +
+	"description: Main agent of the backend profile\nmode: primary\n---\n\n# backend\n\n" +
+	"Describe here how this profile's agent should behave: project context,\n" +
+	"conventions, preferred tools, and what it should and should not do.\n```\n"
+
+func TestScaffoldClean(t *testing.T) {
+	root := tree(t, map[string]string{"README.md": scaffoldDoc + "\n" + agentDoc})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+// A template that changed and a block that did not is the drift the rule
+// exists for: the first differing line says where to look.
+func TestScaffoldDrift(t *testing.T) {
+	drifted := strings.Replace(scaffoldDoc, `"default_agent": "backend"`, `"default_agent": "staging"`, 1)
+	root := tree(t, map[string]string{"README.md": drifted})
+	wantOne(t, findingsFor(t, root, "README.md"), "README.md:", "backend/opencode.json", "differs from `ocp new` at line 3")
+}
+
+// Prose inside a marked block is part of the contract, not decoration.
+func TestScaffoldProseChanged(t *testing.T) {
+	drifted := strings.Replace(agentDoc, "conventions, preferred tools", "habits, preferred tools", 1)
+	root := tree(t, map[string]string{"README.md": drifted})
+	wantOne(t, findingsFor(t, root, "README.md"), "backend/agent/backend.md", "differs from `ocp new`")
+}
+
+func TestScaffoldAnnotationMismatch(t *testing.T) {
+	drifted := strings.Replace(scaffoldDoc, "// backend/opencode.json", "// backend/other.json", 1)
+	root := tree(t, map[string]string{"README.md": drifted})
+	wantOne(t, findingsFor(t, root, "README.md"), "backend/opencode.json", "not its path")
+}
+
+func TestScaffoldUnmarkedIgnored(t *testing.T) {
+	unmarked := strings.Replace(scaffoldDoc, "<!-- docs:scaffold backend/opencode.json -->\n", "", 1)
+	root := tree(t, map[string]string{"README.md": unmarked})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+func TestScaffoldFileTheScaffolderDoesNotWrite(t *testing.T) {
+	doc := "<!-- docs:scaffold backend/nope.txt -->\n```\nanything\n```\n"
+	root := tree(t, map[string]string{"README.md": doc})
+	wantOne(t, findingsFor(t, root, "README.md"), "backend/nope.txt", "does not create it")
+}

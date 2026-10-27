@@ -383,7 +383,7 @@ func checkProfile(r *report, store *profile.Store, name string) {
 		r.ok("%s; shared data", summary)
 	case len(profile.CredentialsPresent(store.DataPath(name))) == 0:
 		r.warn("%s; isolated data, still without credentials", summary)
-		r.detail("authenticate when opening it: ocp %s", name)
+		r.detail("authenticate when opening it: ocp open %s", name)
 	default:
 		r.ok("%s; data isolated in %s", summary, store.DataPath(name))
 	}

@@ -192,14 +192,33 @@ func TestUndocumentedSurfaceIsFine(t *testing.T) {
 	}
 }
 
-// A block marked illustrative is a demonstration — a typo the page explains, a
-// profile name passed through — and is not a claim about the command surface.
-func TestIllustrativeBlockIgnored(t *testing.T) {
-	doc := "<!-- docs:illustrative -->\n```console\n$ ocp bakend\n$ ocp backend run \"x\"\n```\n"
+// The marker bought nothing once the first token became a command, so the
+// checker does not honour it: a marked block is a claim like any other.
+func TestIllustrativeMarkerHasNoEffect(t *testing.T) {
+	doc := "<!-- docs:illustrative -->\n```console\n$ ocp bakend\n```\n"
+	root := tree(t, map[string]string{"README.md": doc})
+	wantOne(t, findingsFor(t, root, "README.md"), `unknown command "bakend"`)
+}
+
+// The launch command hands everything after the profile to opencode, so those
+// flags are not claims about ocp's own surface.
+func TestLaunchPassthroughIsNotChecked(t *testing.T) {
+	doc := "```console\n$ ocp open backend --model anthropic/claude-opus-5\n" +
+		"$ ocp open backend run \"explain the billing module\"\n" +
+		"$ ocp open bakend\n```\n"
 	root := tree(t, map[string]string{"README.md": doc})
 	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
 		t.Errorf("findings = %v, want none", got)
 	}
+}
+
+// Before the profile, the flags are ocp's: they come from the same table the
+// binary reads.
+func TestLaunchFlagsBeforeTheProfile(t *testing.T) {
+	doc := "```console\n$ ocp open --shared backend\n$ ocp open --strict backend\n" +
+		"$ ocp open --no-rename backend\n$ ocp open --nope backend\n```\n"
+	root := tree(t, map[string]string{"README.md": doc})
+	wantOne(t, findingsFor(t, root, "README.md"), "`ocp open` does not accept --nope")
 }
 
 func TestCommandAliasResolves(t *testing.T) {
@@ -213,7 +232,7 @@ func TestCommandFlagForms(t *testing.T) {
 	doc := "```console\n$ ocp show backend --json | jq -r .default_agent\n" +
 		"$ ocp exec backend -- opencode --anything\n" +
 		"$ ocp clear backend -f\n" +
-		"$ ocp --shared backend\n```\n"
+		"$ ocp --version\n```\n"
 	root := tree(t, map[string]string{"README.md": doc})
 	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
 		t.Errorf("findings = %v, want none", got)
@@ -227,7 +246,7 @@ func TestRootFlagUnknown(t *testing.T) {
 
 // Every leading root flag is a claim, not just the first one on the line.
 func TestRootFlagAfterAValidOne(t *testing.T) {
-	root := tree(t, map[string]string{"README.md": "```console\n$ ocp --shared --nope backend\n```\n"})
+	root := tree(t, map[string]string{"README.md": "```console\n$ ocp --version --nope\n```\n"})
 	wantOne(t, findingsFor(t, root, "README.md"), "unknown root flag", "--nope")
 }
 

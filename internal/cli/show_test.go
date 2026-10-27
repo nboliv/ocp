@@ -88,7 +88,7 @@ func TestShowMarksTheCurrentProfile(t *testing.T) {
 	if out := h.mustRun("show", "backend"); strings.Contains(out, "current profile") {
 		t.Errorf("no profile has been used yet: %q", out)
 	}
-	h.mustRun("backend")
+	h.mustRun("open", "backend")
 	if out := h.mustRun("show", "backend"); !strings.Contains(out, "current profile") {
 		t.Errorf("show = %q", out)
 	}

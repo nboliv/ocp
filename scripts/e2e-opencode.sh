@@ -60,7 +60,7 @@ list_agents() {
 }
 
 list_profile_agents() {
-	"$ocp_bin" "$1" agent list
+	"$ocp_bin" open "$1" agent list
 }
 
 run_assertions() {
@@ -122,7 +122,7 @@ run_assertions() {
 	# AC-1: the profile's config root is the shadow HOME, inside the store.
 	# Pinned to `demo`'s own shadow: `.homes/*` alone would pass if `demo`
 	# resolved to some other profile's home.
-	cfg=$("$ocp_bin" demo debug paths | awk '$1 == "config" { print $2 }')
+	cfg=$("$ocp_bin" open demo debug paths | awk '$1 == "config" { print $2 }')
 	case "$cfg" in
 	"$OCP_PROFILES_DIR"/.homes/demo/*) ok "config inside store ($cfg)" ;;
 	*) bad "config escaped demo's shadow home: $cfg" ;;
@@ -156,7 +156,7 @@ run_assertions() {
 	set +e
 	opencode debug nonexistent >/dev/null 2>&1
 	want=$?
-	"$ocp_bin" demo debug nonexistent >/dev/null 2>&1
+	"$ocp_bin" open demo debug nonexistent >/dev/null 2>&1
 	got=$?
 	set -e
 	if [ "$want" -ne 0 ] && [ "$got" -eq "$want" ]; then

@@ -24,7 +24,7 @@ func TestDefaultProfileSharesTheData(t *testing.T) {
 	real := fakeDataHome(t)
 	h := newHarness(t)
 	h.mustRun("new", "backend")
-	h.mustRun("backend")
+	h.mustRun("open", "backend")
 
 	if got := h.launcher.envValue("XDG_DATA_HOME"); got != real {
 		t.Errorf("XDG_DATA_HOME = %q, want %q (shared data)", got, real)
@@ -46,7 +46,7 @@ func TestNewIsolateDataUsesItsOwnData(t *testing.T) {
 		t.Errorf("the output should warn that authentication is missing: %q", out)
 	}
 
-	h.mustRun("backend")
+	h.mustRun("open", "backend")
 	if got, want := h.launcher.envValue("XDG_DATA_HOME"), h.store.DataPath("backend"); got != want {
 		t.Errorf("XDG_DATA_HOME = %q, want %q", got, want)
 	}
@@ -63,9 +63,9 @@ func TestIsolatedProfilesDoNotShareData(t *testing.T) {
 	h.mustRun("new", "work", "--isolate-data")
 	h.mustRun("new", "personal", "--isolate-data")
 
-	h.mustRun("work")
+	h.mustRun("open", "work")
 	work := h.launcher.envValue("XDG_DATA_HOME")
-	h.mustRun("personal")
+	h.mustRun("open", "personal")
 	personal := h.launcher.envValue("XDG_DATA_HOME")
 
 	if work == personal {
@@ -211,14 +211,14 @@ func TestLaunchSetsOpencodeProfile(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 
-	h.mustRun("backend")
+	h.mustRun("open", "backend")
 	if got := h.launcher.envValue(profile.EnvProfile); got != "backend" {
 		t.Errorf("%s = %q, want backend", profile.EnvProfile, got)
 	}
 
 	// In shared mode too: whoever reads the variable knows nothing of the
 	// sandbox.
-	h.mustRun("--shared", "backend")
+	h.mustRun("open", "--shared", "backend")
 	if got := h.launcher.envValue(profile.EnvProfile); got != "backend" {
 		t.Errorf("%s in shared mode = %q", profile.EnvProfile, got)
 	}
@@ -232,7 +232,7 @@ func TestSharedModeRespectsDataIsolation(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "work", "--isolate-data")
 
-	h.mustRun("--shared", "work")
+	h.mustRun("open", "--shared", "work")
 	if got, want := h.launcher.envValue("XDG_DATA_HOME"), h.store.DataPath("work"); got != want {
 		t.Errorf("XDG_DATA_HOME = %q, want %q", got, want)
 	}

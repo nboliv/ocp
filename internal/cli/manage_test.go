@@ -448,7 +448,7 @@ func TestRemoveProfileCommand(t *testing.T) {
 	h.mustRun("new", "frontend")
 
 	// Builds the shadow HOME by running the profile once.
-	h.mustRun("backend")
+	h.mustRun("open", "backend")
 	shadow := h.store.HomePath("backend")
 	if _, err := os.Stat(shadow); err != nil {
 		t.Fatalf("the shadow HOME was not built: %v", err)
@@ -577,7 +577,7 @@ func TestImportedProfileIsUsable(t *testing.T) {
 	write(t, filepath.Join(src, "skills", "graphify", profile.SkillFile), "---\nname: graphify\n---\n")
 
 	h.mustRun("import", "lab", "--from", src)
-	h.mustRun("lab")
+	h.mustRun("open", "lab")
 
 	// The imported profile also runs isolated.
 	shadow := h.launcher.envValue("HOME")

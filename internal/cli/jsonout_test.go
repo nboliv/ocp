@@ -24,7 +24,7 @@ func TestListJSON(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend", "--strict")
 	h.mustRun("new", "frontend")
-	h.mustRun("frontend")
+	h.mustRun("open", "frontend")
 
 	got := decode[struct {
 		Root     string `json:"root"`

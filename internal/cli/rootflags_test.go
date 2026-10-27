@@ -24,9 +24,7 @@ func newRootForFlags(t *testing.T) *cobra.Command {
 func TestRootFlagsAreRecognized(t *testing.T) {
 	cmd := newRootForFlags(t)
 	for _, name := range RootFlags() {
-		opts := launch.Options{}
-		rename := true
-		rest, _, err := parseRootFlags(cmd, []string{name}, &opts, &rename)
+		rest, _, err := parseRootFlags(cmd, []string{name})
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
@@ -37,12 +35,30 @@ func TestRootFlagsAreRecognized(t *testing.T) {
 	}
 }
 
-func TestParseRootFlagsSetsOptions(t *testing.T) {
+// The same contract for the launch command, whose table is the one the
+// documentation is checked against.
+func TestLaunchFlagsAreRecognized(t *testing.T) {
+	cmd := newRootForFlags(t)
+	for _, name := range LaunchFlags() {
+		opts := launch.Options{}
+		rename := true
+		rest, _, err := parseLaunchFlags(cmd, []string{name}, &opts, &rename)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if len(rest) != 0 {
+			t.Errorf("%s: rest = %v, want none", name, rest)
+		}
+	}
+}
+
+func TestParseLaunchFlagsSetsOptions(t *testing.T) {
 	cmd := newRootForFlags(t)
 	opts := launch.Options{}
 	rename := true
 
-	rest, done, err := parseRootFlags(cmd, []string{"--shared", "--strict", "--no-rename", "backend"}, &opts, &rename)
+	rest, done, err := parseLaunchFlags(cmd, []string{"--shared", "--strict", "--no-rename", "backend"}, &opts, &rename)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,12 +78,12 @@ func TestParseRootFlagsSetsOptions(t *testing.T) {
 
 // A profile name ends the flag scan: the rest belongs to opencode, even when
 // it looks like a flag of ours.
-func TestParseRootFlagsStopsAtProfile(t *testing.T) {
+func TestParseLaunchFlagsStopsAtProfile(t *testing.T) {
 	cmd := newRootForFlags(t)
 	opts := launch.Options{}
 	rename := true
 
-	rest, done, err := parseRootFlags(cmd, []string{"backend", "--strict"}, &opts, &rename)
+	rest, done, err := parseLaunchFlags(cmd, []string{"backend", "--strict"}, &opts, &rename)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,27 +98,38 @@ func TestParseRootFlagsStopsAtProfile(t *testing.T) {
 	}
 }
 
-func TestParseRootFlagsRejectsUnknownFlag(t *testing.T) {
+func TestParseLaunchFlagsRejectsUnknownFlag(t *testing.T) {
 	cmd := newRootForFlags(t)
 	opts := launch.Options{}
 	rename := true
 
-	_, _, err := parseRootFlags(cmd, []string{"--model", "x"}, &opts, &rename)
+	_, _, err := parseLaunchFlags(cmd, []string{"--model", "x"}, &opts, &rename)
 	if err == nil {
-		t.Fatal("want an error for a flag the root does not accept")
+		t.Fatal("want an error for a flag the launch command does not accept")
 	}
 	if !strings.Contains(err.Error(), "unknown flag") || !strings.Contains(err.Error(), "--model") {
 		t.Errorf("err = %v", err)
 	}
 }
 
-// Help and version finish the invocation: what follows is not a profile.
+// A launch flag typed before the command is not passed through: the message
+// says where it belongs instead.
+func TestParseRootFlagsPointsLaunchFlagsAtOpen(t *testing.T) {
+	cmd := newRootForFlags(t)
+	_, _, err := parseRootFlags(cmd, []string{"--shared", "backend"})
+	if err == nil {
+		t.Fatal("want an error for a launch flag on the root")
+	}
+	if !strings.Contains(err.Error(), "ocp open") {
+		t.Errorf("err = %v, want a pointer to \"ocp open\"", err)
+	}
+}
+
+// Help and version finish the invocation: what follows is not a command.
 func TestParseRootFlagsTerminal(t *testing.T) {
 	cmd := newRootForFlags(t)
-	for _, name := range []string{"-h", "--help", "help", "-v", "--version"} {
-		opts := launch.Options{}
-		rename := true
-		rest, done, err := parseRootFlags(cmd, []string{name, "backend"}, &opts, &rename)
+	for _, name := range []string{"-h", "--help", "-v", "--version"} {
+		rest, done, err := parseRootFlags(cmd, []string{name, "backend"})
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue

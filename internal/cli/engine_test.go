@@ -18,7 +18,7 @@ func TestLaunchAutoDetectsV2FromTheBinary(t *testing.T) {
 	h.mustRun("new", "backend")
 	t.Setenv(launch.EnvBin, writeExecutableVersion(t, "2.0.27"))
 
-	h.mustRun("backend")
+	h.mustRun("open", "backend")
 
 	if got := h.launcher.envValue("XDG_STATE_HOME"); got != h.store.StatePath("backend") {
 		t.Errorf("XDG_STATE_HOME = %q, want the private state %q", got, h.store.StatePath("backend"))
@@ -37,7 +37,7 @@ func TestLaunchKeepsV1WhenTheBinaryIsV1(t *testing.T) {
 	h.mustRun("new", "backend")
 	t.Setenv(launch.EnvBin, writeExecutableVersion(t, "1.18.10"))
 
-	h.mustRun("backend")
+	h.mustRun("open", "backend")
 
 	if got := h.launcher.envValue("XDG_STATE_HOME"); got == h.store.StatePath("backend") {
 		t.Error("a V1 binary should not get private V2 state")

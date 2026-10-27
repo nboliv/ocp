@@ -172,6 +172,45 @@ run_assertions() {
 		bad "doctor reported errors"
 	fi
 
+	# AC-5: activate parses ocp's own flags even though the wrapped command's
+	# flags pass through, and the launcher installed by "ocp install" applies
+	# the bound profile. The wrapper is pointed at a stub real binary, so no
+	# opencode starts here.
+	shadow="$OCP_PROFILES_DIR/.homes/demo"
+	if (cd "$work/cwd" && "$ocp_bin" bind demo >/dev/null); then
+		if shell_out=$(cd "$work/cwd" && "$ocp_bin" activate --shell); then
+			case "$shell_out" in
+			*"export HOME='$shadow'"*) ok "activate --shell exports the bound profile" ;;
+			*) bad "activate --shell did not export HOME=$shadow" ;;
+			esac
+		else
+			bad "activate --shell failed"
+		fi
+	else
+		bad "could not bind the scratch cwd to demo"
+	fi
+
+	mkdir -p "$work/stub"
+	cat >"$work/stub/opencode" <<'EOF'
+#!/bin/sh
+printf 'HOME=%s\n' "$HOME"
+EOF
+	chmod +x "$work/stub/opencode"
+	ocp_dir=$(CDPATH= cd -- "$(dirname -- "$ocp_bin")" && pwd)
+	if "$ocp_bin" install >/dev/null; then
+		launcher_home=$(cd "$work/cwd" &&
+			PATH="$ocp_dir:$HOME/.local/bin:$PATH" \
+				OCP_OPENCODE_REAL="$work/stub/opencode" \
+				"$HOME/.local/bin/opencode") || launcher_home=''
+		if [ "$launcher_home" = "HOME=$shadow" ]; then
+			ok "installed launcher applies the bound profile"
+		else
+			bad "installed launcher HOME = $launcher_home, want HOME=$shadow"
+		fi
+	else
+		bad "ocp install failed"
+	fi
+
 	if [ "$fail" -eq 0 ]; then
 		printf 'e2e: all checks passed\n'
 	else

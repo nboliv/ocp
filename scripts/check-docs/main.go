@@ -66,7 +66,7 @@ func trackedMarkdown(root string) ([]string, error) {
 		return nil, fmt.Errorf("git ls-files: %w", err)
 	}
 	var docs []string
-	for _, name := range strings.Split(string(out), "\x00") {
+	for name := range strings.SplitSeq(string(out), "\x00") {
 		if name != "" {
 			docs = append(docs, name)
 		}
@@ -437,8 +437,8 @@ func splitArgs(s string) []string {
 }
 
 func flagName(arg string) string {
-	if i := strings.Index(arg, "="); i >= 0 {
-		return arg[:i]
+	if before, _, ok := strings.Cut(arg, "="); ok {
+		return before
 	}
 	return arg
 }

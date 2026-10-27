@@ -12,7 +12,7 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 
 PLATFORMS := darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 
-.PHONY: all build install uninstall test vet fmt lint docs fuzz clean release help
+.PHONY: all build install uninstall test vet fmt lint fix fix-check docs fuzz clean release help
 
 all: build ## Build the binary (default)
 
@@ -47,6 +47,12 @@ lint: ## Check formatting and run go vet
 
 docs: ## Check the documentation against the code
 	go run ./scripts/check-docs
+
+fix: ## Apply Go modernizers to the scoped packages
+	./scripts/go-fix.sh apply
+
+fix-check: ## Check Go modernizers in the scoped packages
+	./scripts/go-fix.sh check
 
 fuzz: ## Fuzz the isolation guard and the frontmatter parser (short, CI-shaped)
 	go test -run=^$$ -fuzz=FuzzValidateName        -fuzztime=$(FUZZTIME) ./internal/profile

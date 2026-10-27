@@ -35,8 +35,8 @@ func (f *fakeLauncher) envValue(key string) string {
 	prefix := key + "="
 	value := ""
 	for _, kv := range f.env {
-		if strings.HasPrefix(kv, prefix) {
-			value = strings.TrimPrefix(kv, prefix)
+		if after, ok := strings.CutPrefix(kv, prefix); ok {
+			value = after
 		}
 	}
 	return value

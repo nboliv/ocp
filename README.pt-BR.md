@@ -53,7 +53,9 @@ verdade — trabalho e pessoal na mesma máquina —, um perfil pode pedir
 
 ## Instalação
 
-Requer **Go 1.22+** (o build usa `CGO_ENABLED=0`, sem dependências de C).
+Requer **Go 1.22+**. O módulo declara `go 1.26.0`, então o Go seleciona
+automaticamente a toolchain Go 1.26 (o build usa `CGO_ENABLED=0`, sem
+dependências de C).
 
 ### Via `go install`
 

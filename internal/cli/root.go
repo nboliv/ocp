@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -150,10 +151,8 @@ func RootFlags() []string {
 
 func lookupRootFlag(arg string) (rootFlag, bool) {
 	for _, f := range rootFlags {
-		for _, name := range f.names {
-			if name == arg {
-				return f, true
-			}
+		if slices.Contains(f.names, arg) {
+			return f, true
 		}
 	}
 	return rootFlag{}, false

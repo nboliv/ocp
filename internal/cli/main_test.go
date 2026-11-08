@@ -344,7 +344,7 @@ func TestPathAndCurrent(t *testing.T) {
 		t.Error("current with no prior use should fail")
 	}
 
-	h.mustRun("backend")
+	h.mustRun("open", "backend")
 	if got := strings.TrimSpace(h.mustRun("current")); got != "backend" {
 		t.Errorf("current = %q", got)
 	}
@@ -353,11 +353,11 @@ func TestPathAndCurrent(t *testing.T) {
 	}
 }
 
-func TestRootIsolatesProfileWithShadowHome(t *testing.T) {
+func TestOpenIsolatesProfileWithShadowHome(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 
-	h.mustRun("backend", "--model", "opus", "-x", "file.md")
+	h.mustRun("open", "backend", "--model", "opus", "-x", "file.md")
 
 	if !h.launcher.called {
 		t.Fatal("the launcher was not called")
@@ -391,9 +391,9 @@ func TestRootIsolatesProfileWithShadowHome(t *testing.T) {
 	}
 }
 
-func TestRootSharedModeKeepsGlobalConfig(t *testing.T) {
-	for _, args := range [][]string{{"--shared", "backend"}, {"--shared-home", "backend"}} {
-		t.Run(args[0], func(t *testing.T) {
+func TestOpenSharedModeKeepsGlobalConfig(t *testing.T) {
+	for _, args := range [][]string{{"open", "--shared", "backend"}, {"open", "--shared-home", "backend"}} {
+		t.Run(args[1], func(t *testing.T) {
 			h := newHarness(t)
 			h.mustRun("new", "backend")
 			h.mustRun(args...)
@@ -408,22 +408,61 @@ func TestRootSharedModeKeepsGlobalConfig(t *testing.T) {
 	}
 }
 
-func TestRootSharedModeViaEnv(t *testing.T) {
+func TestOpenSharedModeViaEnv(t *testing.T) {
 	h := newHarness(t)
 	t.Setenv(launch.EnvSharedHome, "1")
 	h.mustRun("new", "backend")
-	h.mustRun("backend")
+	h.mustRun("open", "backend")
 
 	if got, want := h.launcher.envValue(profile.EnvConfigDir), h.store.Path("backend"); got != want {
 		t.Errorf("%s = %q, want %q", profile.EnvConfigDir, got, want)
 	}
 }
 
-func TestRootMissingProfileDoesNotLaunch(t *testing.T) {
+// The first token is a command: a profile name there is a mistake, not a
+// launch, and it never reaches opencode.
+func TestUnknownCommandIsAnError(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 
-	if _, err := h.run("nope"); err == nil {
+	out, err := h.run("lst")
+	if err == nil {
+		t.Fatalf("ocp lst should fail, got %q", out)
+	}
+	if msg := err.Error(); !strings.Contains(msg, `unknown command "lst"`) || !strings.Contains(msg, `"list"`) {
+		t.Errorf("error = %q, want the unknown command and the closest one", msg)
+	}
+
+	if _, err := h.run("bakend"); err == nil || !strings.Contains(err.Error(), `unknown command "bakend"`) {
+		t.Errorf("error = %v, want the unknown command named", err)
+	}
+	if h.launcher.called {
+		t.Error("an unknown command should not have called opencode")
+	}
+}
+
+// The suggestion is the closest command, not cobra's first candidate: "shw" is
+// one edit from "show" and two from "new", which is registered first. Case does
+// not change the answer, because the candidates come from a case-insensitive
+// threshold.
+func TestUnknownCommandSuggestsTheClosest(t *testing.T) {
+	for _, typed := range []string{"shw", "SHW"} {
+		h := newHarness(t)
+		_, err := h.run(typed)
+		if err == nil {
+			t.Fatalf("ocp %s should fail", typed)
+		}
+		if !strings.Contains(err.Error(), `did you mean "show"?`) {
+			t.Errorf("ocp %s: error = %v, want a suggestion of show", typed, err)
+		}
+	}
+}
+
+func TestOpenMissingProfileDoesNotLaunch(t *testing.T) {
+	h := newHarness(t)
+	h.mustRun("new", "backend")
+
+	if _, err := h.run("open", "nope"); err == nil {
 		t.Fatal("expected an error")
 	}
 	if h.launcher.called {
@@ -431,12 +470,12 @@ func TestRootMissingProfileDoesNotLaunch(t *testing.T) {
 	}
 }
 
-func TestRootPropagatesExitCode(t *testing.T) {
+func TestOpenPropagatesExitCode(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
 	h.launcher.err = &launch.ExitError{Code: 42}
 
-	_, err := h.run("backend")
+	_, err := h.run("open", "backend")
 	exitErr, ok := err.(*launch.ExitError)
 	if !ok {
 		t.Fatalf("error = %T (%v), want *launch.ExitError", err, err)
@@ -446,6 +485,8 @@ func TestRootPropagatesExitCode(t *testing.T) {
 	}
 }
 
+// Bare ocp and "ocp open" with no profile are the same path, so neither can
+// drift: both end in the menu when nothing decides.
 func TestRootInteractivePicker(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
@@ -463,6 +504,51 @@ func TestRootInteractivePicker(t *testing.T) {
 	}
 	if want := h.store.Path("frontend"); target != want {
 		t.Errorf("chosen profile = %q, want %q", target, want)
+	}
+}
+
+func TestOpenWithoutProfileShowsMenu(t *testing.T) {
+	h := newHarness(t)
+	chdir(t, t.TempDir())
+	h.mustRun("new", "backend")
+
+	h.stdin.WriteString("1\n")
+	out := h.mustRun("open")
+
+	if !strings.Contains(out, "1) backend") {
+		t.Errorf("menu = %q", out)
+	}
+	if want := h.store.Path("backend"); h.launcher.envValue("HOME") != h.store.HomePath("backend") {
+		t.Errorf("HOME = %q, want the shadow of %q", h.launcher.envValue("HOME"), want)
+	}
+}
+
+func TestOpenWithoutProfileUsesBinding(t *testing.T) {
+	h := newHarness(t)
+	chdir(t, t.TempDir())
+	h.mustRun("new", "backend")
+	h.mustRun("new", "frontend")
+	h.mustRun("bind", "backend")
+
+	out := h.mustRun("open")
+	if !strings.Contains(out, `profile "backend" (binding in`) {
+		t.Errorf("output = %q, want the binding note", out)
+	}
+	if want := h.store.Path("backend"); h.launcher.envValue("HOME") != h.store.HomePath("backend") {
+		t.Errorf("HOME = %q, want the shadow of %q", h.launcher.envValue("HOME"), want)
+	}
+}
+
+func TestOpenWithoutProfileUsesEnv(t *testing.T) {
+	h := newHarness(t)
+	chdir(t, t.TempDir())
+	h.mustRun("new", "backend")
+	h.mustRun("new", "frontend")
+	t.Setenv(profile.EnvSelect, "frontend")
+
+	h.mustRun("open")
+	if want := h.store.HomePath("frontend"); h.launcher.envValue("HOME") != want {
+		t.Errorf("HOME = %q, want %q", h.launcher.envValue("HOME"), want)
 	}
 }
 
@@ -523,19 +609,29 @@ func TestProfileCompletion(t *testing.T) {
 		want []string
 	}{
 		{
-			name: "the root completes profiles",
+			name: "the root adds nothing to the command completion",
 			fn:   func() ([]string, cobra.ShellCompDirective) { return completeRoot(root, nil, "back") },
+			want: nil,
+		},
+		{
+			name: "open completes profiles",
+			fn:   func() ([]string, cobra.ShellCompDirective) { return completeOpen(root, nil, "back") },
 			want: []string{"backend", "backoffice"},
 		},
 		{
-			name: "the root with no prefix",
-			fn:   func() ([]string, cobra.ShellCompDirective) { return completeRoot(root, nil, "") },
+			name: "open with no prefix",
+			fn:   func() ([]string, cobra.ShellCompDirective) { return completeOpen(root, nil, "") },
 			want: []string{"backend", "backoffice", "frontend"},
 		},
 		{
-			name: "the root does not complete opencode arguments",
+			name: "open completes profiles after its own flags",
+			fn:   func() ([]string, cobra.ShellCompDirective) { return completeOpen(root, []string{"--shared"}, "front") },
+			want: []string{"frontend"},
+		},
+		{
+			name: "open does not complete opencode arguments",
 			fn: func() ([]string, cobra.ShellCompDirective) {
-				return completeRoot(root, []string{"backend"}, "")
+				return completeOpen(root, []string{"backend"}, "")
 			},
 			want: nil,
 		},
@@ -562,6 +658,34 @@ func TestProfileCompletion(t *testing.T) {
 				t.Errorf("completion = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// What the shell sees, not what the function returns: the first position lists
+// commands only, and profiles come after "open".
+func TestFirstPositionCompletesCommandsOnly(t *testing.T) {
+	h := newHarness(t)
+	h.mustRun("new", "backend")
+
+	out := h.mustRun("__complete", "")
+	if !strings.Contains(out, "open\t") {
+		t.Errorf("first position does not offer the open command: %q", out)
+	}
+	if strings.Contains(out, "backend") {
+		t.Errorf("first position still offers a profile name: %q", out)
+	}
+}
+
+func TestCompletionAfterOpen(t *testing.T) {
+	h := newHarness(t)
+	h.mustRun("new", "backend")
+	h.mustRun("new", "backoffice")
+
+	out := h.mustRun("__complete", "open", "")
+	for _, want := range []string{"backend", "backoffice"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("completion after open = %q, missing %q", out, want)
+		}
 	}
 }
 

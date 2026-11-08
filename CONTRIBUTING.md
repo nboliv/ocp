@@ -77,11 +77,11 @@ moment a command starts spawning workers, and the test should land with it.
 `make docs` fails when the Markdown disagrees with the code: a `` `path:line` ``
 citation that resolves to nothing, a block marked `<!-- docs:scaffold ... -->`
 that no longer matches what `ocp new` writes, or an `ocp` command line naming a
-command or flag the CLI does not have. A block that demonstrates something else
-— a typo the page explains, a profile name passed through to opencode, shell
-completion — carries `<!-- docs:illustrative -->` and is not checked. Both
-`README.md` and `README.pt-BR.md` are checked, so a change that updates one
-language and not the other fails.
+command or flag the CLI does not have. Every `ocp` line starts with a command,
+so there is nothing to exempt: the first token is checked against the cobra
+tree, and `open` is the only command whose arguments after the profile name
+belong to opencode. Both `README.md` and `README.pt-BR.md` are checked, so a
+change that updates one language and not the other fails.
 
 ## Pinned tool and action versions
 

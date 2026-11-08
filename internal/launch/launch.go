@@ -213,6 +213,6 @@ func WarnCwdLeak(w io.Writer, cwd, realHome string, shared, strict bool) {
 	}
 	if leak := sandbox.CheckCwd(cwd, realHome); leak != nil {
 		fmt.Fprint(w, leak.Warning())
-		fmt.Fprintf(w, "ocp: or open it in strict mode: ocp --strict <profile>\n")
+		fmt.Fprintf(w, "ocp: or open it in strict mode: ocp open --strict <profile>\n")
 	}
 }

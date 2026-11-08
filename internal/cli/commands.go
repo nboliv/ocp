@@ -87,7 +87,7 @@ func newNewCmd(env *Env) *cobra.Command {
 			}
 			printLines(out, "  ", lines)
 
-			fmt.Fprintf(out, "\nopen it with: ocp %s\n", name)
+			fmt.Fprintf(out, "\nopen it with: ocp open %s\n", name)
 			return nil
 		},
 	}

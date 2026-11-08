@@ -35,6 +35,11 @@ func TestWarnCwdLeakWarnsInsideHome(t *testing.T) {
 	if !strings.Contains(got, "~/.claude") || !strings.Contains(got, "isolation") {
 		t.Errorf("warning = %q", got)
 	}
+	// The hint has to be a command that exists: "--strict" is a flag of "open",
+	// so "ocp --strict" is rejected before the profile is ever read.
+	if !strings.Contains(got, "ocp open --strict <profile>") {
+		t.Errorf("warning = %q, want a hint that spells out the open command", got)
+	}
 }
 
 func TestWarnCwdLeakSilentInSharedMode(t *testing.T) {

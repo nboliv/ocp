@@ -139,19 +139,17 @@ func checkCitations(root, doc string, data []byte, lines *lineCache) []finding {
 	return findings
 }
 
-// illustrativeMarker marks a fenced block whose `ocp` lines are not claims
-// about the command surface: a profile passed through to opencode, a typo the
-// page is demonstrating, shell completion.
-var illustrativeMarker = regexp.MustCompile(`^<!--\s*docs:illustrative\s*-->$`)
-
-const illustrativeMarkerText = "<!-- docs:illustrative -->"
-
 // surface is the command tree the binary actually exposes, read from the same
 // constructor the binary runs.
 type surface struct {
 	commands map[string]*cobra.Command
 	root     map[string]bool
+	launch   map[string]bool
 }
+
+// launchCommand passes everything after the profile name to opencode, so only
+// the flags in front of it are claims about ocp's own surface.
+const launchCommand = "open"
 
 func cliSurface() *surface {
 	root := cli.NewRootCmd(&cli.Env{})
@@ -159,9 +157,16 @@ func cliSurface() *surface {
 	// documented `ocp help` and `ocp completion bash` would look like typos.
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
-	s := &surface{commands: map[string]*cobra.Command{}, root: map[string]bool{}}
+	s := &surface{
+		commands: map[string]*cobra.Command{},
+		root:     map[string]bool{},
+		launch:   map[string]bool{},
+	}
 	for _, name := range cli.RootFlags() {
 		s.root[name] = true
+	}
+	for _, name := range cli.LaunchFlags() {
+		s.launch[name] = true
 	}
 	var walk func(*cobra.Command, string)
 	walk = func(c *cobra.Command, path string) {
@@ -211,6 +216,12 @@ func (s *surface) resolve(args []string) (string, []string) {
 
 // accepts reports whether the command at path takes the flag as written.
 func (s *surface) accepts(path, flag string) bool {
+	if path == launchCommand {
+		// The launch command parses its own flags by hand, because
+		// DisableFlagParsing keeps opencode's away from cobra; the table it
+		// reads is the one exported here.
+		return s.launch[flag]
+	}
 	c, ok := s.commands[path]
 	if !ok {
 		return false
@@ -224,16 +235,12 @@ func (s *surface) accepts(path, flag string) bool {
 	return false
 }
 
-// checkCommands holds every `ocp` line to the command tree, unless the block
-// it sits in is marked illustrative.
+// checkCommands holds every `ocp` line to the command tree: the first token is
+// a command, so there is nothing to tell a profile name from a command.
 func checkCommands(doc string, data []byte, s *surface) []finding {
 	lines := strings.Split(string(data), "\n")
-	illustrative := illustrativeLines(lines)
 	var findings []finding
 	for i, line := range lines {
-		if illustrative[i] {
-			continue
-		}
 		args, ok := invocation(line)
 		if !ok || len(args) == 0 {
 			continue
@@ -254,9 +261,12 @@ func checkCommands(doc string, data []byte, s *surface) []finding {
 				continue
 			}
 			findings = append(findings, finding{doc, i + 1, fmt.Sprintf(
-				"unknown command %q — if this line shows something else, mark the block with %s",
-				args[0], illustrativeMarkerText)})
+				"unknown command %q", args[0])})
 			continue
+		}
+		if path == launchCommand {
+			// Everything after the profile belongs to opencode.
+			rest = beforeProfile(rest)
 		}
 		for _, arg := range rest {
 			if arg == "--" {
@@ -280,6 +290,17 @@ func checkCommands(doc string, data []byte, s *surface) []finding {
 		}
 	}
 	return findings
+}
+
+// beforeProfile keeps the flags in front of the profile name; from there on the
+// line is opencode's, and its flags are not ours to check.
+func beforeProfile(args []string) []string {
+	for i, arg := range args {
+		if !strings.HasPrefix(arg, "-") {
+			return args[:i]
+		}
+	}
+	return args
 }
 
 // arity reads the positional shape out of the command's Use string, the only
@@ -359,28 +380,6 @@ func positionals(c *cobra.Command, args []string) int {
 		}
 	}
 	return count
-}
-
-// illustrativeLines flags every line inside a block the page marked as not a
-// claim about the CLI.
-func illustrativeLines(lines []string) []bool {
-	marked := make([]bool, len(lines))
-	for i, line := range lines {
-		if !illustrativeMarker.MatchString(strings.TrimSpace(line)) {
-			continue
-		}
-		open := i + 1
-		for open < len(lines) && strings.TrimSpace(lines[open]) == "" {
-			open++
-		}
-		if open == len(lines) || !strings.HasPrefix(strings.TrimSpace(lines[open]), "```") {
-			continue
-		}
-		for j := open + 1; j < len(lines) && strings.TrimSpace(lines[j]) != "```"; j++ {
-			marked[j] = true
-		}
-	}
-	return marked
 }
 
 // invocation returns the arguments of an `ocp` command line, or false when the

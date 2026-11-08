@@ -44,9 +44,10 @@ diff.
 - **A V2 profile needs private state and its own service port.**
   `launch.configureV2` points `XDG_STATE_HOME` at `profile.Store.StatePath` and
   `profile.Store.EnsureServicePort` writes the port into `service.json`. A
-  private state root alone is not enough: the server's default port is fixed at
-  49374, so a second profile either fails to bind or attaches to the machine-wide
-  server and inherits its global configuration.
+  private state root alone is not enough: on OpenCode's `latest` channel the
+  server's default port is fixed at 49374, so a second profile either fails to
+  bind or attaches to the machine-wide server and inherits its global
+  configuration.
 - **Hidden profile entries are ocp markers.** OpenCode reads a profile as if it
   were `~/.config/opencode`, so anything visible at the profile root becomes
   configuration; `marker` files start with a dot and `profile.scanEntry` ignores

@@ -120,9 +120,9 @@ hook runs `make fix`, `make docs`, then `make test`; the pre-push hook runs
 - **`--json` is a contract.** The human-readable output may change whenever it
   improves; the shapes in `internal/cli/jsonout.go` are consumed by scripts and
   statuslines, so changing a field is a breaking change.
-- **A new kind is one line.** Add an entry to `kindSpecs`
-  (`internal/profile/kind.go`) and a label to `kindTexts` (`internal/cli/text.go`);
-  if you edit more, fix the registry instead.
+- **A new kind is one `kindSpecs` entry and one `kindTexts` line.** Add an entry
+  to `kindSpecs` (`internal/profile/kind.go`) and a label to `kindTexts`
+  (`internal/cli/text.go`); if you edit more, fix the registry instead.
 - **Claims about OpenCode behaviour are measured.** Cite the OpenCode version
   next to the claim, as the strict-mode notes do in `internal/profile/options.go`
   and `internal/sandbox/home.go`. A guess in a comment becomes a bug later.

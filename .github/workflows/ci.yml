@@ -285,7 +285,10 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # The query reads Issue nodes through the pull request, so it needs both:
+    # `pull-requests` for the PR and `issues` for the linked references.
     permissions:
+      issues: read
       pull-requests: read
     steps:
       - name: require an open linked issue

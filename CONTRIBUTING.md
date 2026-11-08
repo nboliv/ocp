@@ -111,8 +111,33 @@ change — never revert to `@latest` or a tag reference.
 Required CI checks must be enabled in GitHub branch protection for `master`
 (repository setting; it cannot be expressed in the workflow files). The
 repository should require the Linux and macOS test jobs, `staticcheck`,
-`govulncheck`, module consistency, cross-build, Go modernizer, and pinned-action
-checks before merging.
+`govulncheck`, module consistency, cross-build, Go modernizer, pinned-action,
+and `linked issue` checks before merging.
+
+### Linked issue
+
+Every human-authored pull request must close an open issue in this repository,
+so the work stays traceable after the merge. The `linked issue` job reads the
+same list GitHub closes issues from, so a `Closes #<n>` line in the body and a
+link made from the pull request sidebar count the same; a pull request with no
+link, or whose only links point at closed issues, fails. Bot-authored pull
+requests — Dependabot's weekly bumps — are exempt.
+
+The gate lives in its own workflow and re-runs whenever the pull-request body
+changes, so adding the `Closes #<n>` line after opening is enough. A link made
+only from the sidebar does not fire an event: re-run the `linked issue` check
+once after adding one.
+
+The check name is an interface: the merge gate is a ruleset on `master` that
+requires `linked issue`, so renaming the job or its `name:` silently un-gates
+merges. Enable it under *Settings → Rules → New branch ruleset*, targeting
+`master` and adding `linked issue` as a required status check. Rulesets have no
+per-user bypass; the bypass list accepts repository roles, so add the
+**administrator** role — the one path the owner keeps to merge anyway. Until
+the check is required the job is advisory: it turns red and says why, but
+nothing stops the merge. This repository is private on a plan without rulesets
+or branch protection today (both endpoints answer `403`), so enabling the
+ruleset is one settings change once it becomes public or gains a paid plan.
 
 ## Conventions
 

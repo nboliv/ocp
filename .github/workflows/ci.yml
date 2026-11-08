@@ -273,3 +273,64 @@ jobs:
             echo "--- $target"
             go test -run=^$ -fuzz="$target" -fuzztime=20s ./internal/profile
           done
+
+  # Every human-authored pull request must close an open issue in this
+  # repository, so the work stays traceable after the merge. The answer comes
+  # from the connection GitHub itself closes issues from, so a `Closes #n` line
+  # and a link made from the sidebar count the same. The check name below is an
+  # interface: a ruleset on `master` requires it, so renaming it silently
+  # un-gates merges. The rollout is documented in CONTRIBUTING.md.
+  linked-issue:
+    name: linked issue
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - name: require an open linked issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+        run: |
+          set -euo pipefail
+
+          # Dependabot and other bots open pull requests with no issue behind
+          # them, and their merges are reviewed by the owner anyway.
+          if [ "$AUTHOR_TYPE" = "Bot" ]; then
+            echo "pull request authored by a bot; no linked issue required"
+            exit 0
+          fi
+
+          linked=$(gh api graphql -f query='
+            query($owner: String!, $name: String!, $number: Int!) {
+              repository(owner: $owner, name: $name) {
+                pullRequest(number: $number) {
+                  closingIssuesReferences(first: 50) {
+                    nodes { number state repository { nameWithOwner } }
+                  }
+                }
+              }
+            }' \
+            -f owner="${GH_REPO%/*}" -f name="${GH_REPO#*/}" -F number="$PR" \
+            --jq ".data.repository.pullRequest.closingIssuesReferences.nodes[]
+                   | select(.repository.nameWithOwner == \"$GH_REPO\")
+                   | \"\(.number) \(.state)\"")
+
+          open=$(printf '%s\n' "$linked" | awk '$2 == "OPEN" { print $1 }')
+          if [ -n "$open" ]; then
+            echo "linked open issue(s): $(echo "$open" | tr '\n' ' ')"
+            exit 0
+          fi
+
+          if [ -n "$linked" ]; then
+            printf '%s\n' "$linked" | awk '{ printf "  #%s is %s\n", $1, tolower($2) }'
+            echo "::error::the pull request closes only closed issues; reopen the one this work belongs to, or link an open one."
+            exit 1
+          fi
+
+          echo "::error::no issue is linked to this pull request."
+          echo "Add a 'Closes #<n>' line for the open issue this work closes, or link it from the sidebar."
+          exit 1

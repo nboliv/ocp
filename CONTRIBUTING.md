@@ -123,6 +123,11 @@ link made from the pull request sidebar count the same; a pull request with no
 link, or whose only links point at closed issues, fails. Bot-authored pull
 requests — Dependabot's weekly bumps — are exempt.
 
+The gate lives in its own workflow and re-runs whenever the pull-request body
+changes, so adding the `Closes #<n>` line after opening is enough. A link made
+only from the sidebar does not fire an event: re-run the `linked issue` check
+once after adding one.
+
 The check name is an interface: the merge gate is a ruleset on `master` that
 requires `linked issue`, so renaming the job or its `name:` silently un-gates
 merges. Enable it under *Settings → Rules → New branch ruleset*, targeting

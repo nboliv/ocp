@@ -7,7 +7,7 @@ profiles: each profile gets its own agents, skills, commands, plugins and
 Read [`README.md`](README.md) for the user guide and
 [`CONTRIBUTING.md`](CONTRIBUTING.md) for the workflow. This file carries only
 what an agent needs before editing code: the canonical vocabulary, the
-invariants that already caused regressions, the package map, the definition of
+invariants that keep the profiles isolated, the package map, the definition of
 done, and the conventions that are easy to get wrong.
 
 ## Vocabulary
@@ -30,8 +30,10 @@ The middle column is where it lives; the last one is what not to call it.
 
 ## Invariants
 
-Each of these has already broken a release. Do not trade one away for a smaller
-diff.
+Each of these is load-bearing: dropping one breaks isolation instead of
+degrading it. Two already shipped as regressions — the shadow HOME cycle and the
+V2 port collision — and `CHANGELOG.md` records both. Do not trade one away for a
+smaller diff.
 
 - **Isolation comes from `$HOME`, not `OPENCODE_CONFIG_DIR`.** The variable
   *adds* a configuration directory; it does not replace the global one. That is

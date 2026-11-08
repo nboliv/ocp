@@ -75,7 +75,8 @@ scripts/          documentation and action-pin checkers (not imported)
 ```
 
 Domain packages — `profile`, `sandbox`, `launch`, `term`, `vcs`, `xdg` — never
-import `cobra`. `internal/cli` is the only package that does.
+import `cobra`. Inside `internal/` only `internal/cli` does; `scripts/check-docs`
+imports it too.
 
 ## Definition of done
 

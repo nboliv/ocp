@@ -21,6 +21,7 @@ jobs:
           # make release derives the version from `git describe`, which needs
           # the tags.
           fetch-depth: 0
+          persist-credentials: false
 
       # The release scans with the latest patch of the line, not with whatever
       # go.mod happened to pin: a patch release of Go is a security fix, and
@@ -28,7 +29,10 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.26.x'
-          cache: true
+          # This job publishes a release built at runtime, so a poisoned module
+          # cache could reach the artifact zizmor's cache-poisoning audit warns
+          # about. Cold builds are the cost.
+          cache: false
 
       # go.mod is the minimum requirement and setup-go takes the latest patch
       # of the line above; a move to another minor series must fail here, not

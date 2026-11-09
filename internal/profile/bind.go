@@ -142,6 +142,9 @@ func FixBindings(roots []string, oldName, newName string) ([]string, error) {
 			if d.Name() != BindFile || bindingDepth(path, root) > maxBindingDepth {
 				return nil
 			}
+			// The walk root is a project directory the user named, and a
+			// `.ocp` file is one the user could edit directly.
+			// #nosec G122 -- the walk root is a directory the user named.
 			data, err := os.ReadFile(path)
 			if err != nil {
 				return err

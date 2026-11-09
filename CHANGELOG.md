@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Preparing the first public release.
+## [0.1.0] - 2026-11-08
+
+First public release: a beta on OpenCode's V2 line. The release page carries the
+platform and V2 caveats in [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
 ### Fixed
 
@@ -57,6 +60,12 @@ Preparing the first public release.
   as `ocp rm` and `ocp clear`, `--force` and `--dry-run` included.
 - `ocp show` and `ocp doctor`, both with `--json`.
 - `ocp exec`, to run a command under a profile's shadow HOME.
+- `ocp install`, a transparent `opencode` launcher that applies the profile
+  bound to the current directory; `OCP_DISABLE=1` bypasses it and deleting the
+  wrapper and `~/.local/bin/.opencode-real` uninstalls it.
+- `ocp cleanup`, deleting shadow HOMEs and isolated data left behind by removed
+  profiles, with the same confirmation protocol (`-f`, `--dry-run`, plus
+  `--json` on a dry run).
 - Shell completion for bash and zsh, discovering profiles at run time.
 - Per-profile opencode binary through `.ocp-bin`.
 - Open-source project files: `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`,
@@ -84,5 +93,11 @@ Preparing the first public release.
   dropped; the singular and plural English forms were already accepted.
 - `make release` now builds with `-trimpath`, bundles `LICENSE` and `README.md`
   into each tarball, and writes a `SHA256SUMS` file.
+- The build requires Go 1.26.10, the patched line CI and the release workflow
+  use; `govulncheck` runs clean under it.
+- The release workflow builds with the latest `1.26.x` patch instead of the
+  exact version `go.mod` declares, and publishes [`RELEASE_NOTES.md`](RELEASE_NOTES.md)
+  as the release body.
 
-[Unreleased]: https://github.com/nboliv/ocp/commits/master
+[Unreleased]: https://github.com/nboliv/ocp/compare/v0.1.0...master
+[0.1.0]: https://github.com/nboliv/ocp/releases/tag/v0.1.0

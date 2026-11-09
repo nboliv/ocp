@@ -45,6 +45,14 @@ jobs:
           GOTOOLCHAIN=auto go install golang.org/x/vuln/cmd/govulncheck@v1.8.0
           "$(go env GOPATH)/bin/govulncheck" ./...
 
+      # The release body is a file, not generated notes, so the tag's section
+      # has to exist before anything is published: a stale file would ship the
+      # previous release's caveats under this tag.
+      - name: verify release notes
+        run: |
+          test -s RELEASE_NOTES.md
+          grep -q "^# ${GITHUB_REF_NAME} " RELEASE_NOTES.md
+
       - name: build release artifacts
         run: make release VERSION=${GITHUB_REF_NAME}
 

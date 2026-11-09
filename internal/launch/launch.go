@@ -168,7 +168,8 @@ func Environ(store *profile.Store, name, profileDir, realHome string, opts Optio
 	// profile already *is* ~/.config/opencode, and setting it again would make
 	// OpenCode load the same directory twice. Removing it also drops an
 	// inherited value, which would otherwise add a global configuration
-	// directory to the profile.
+	// directory to the profile (measured on opencode 1.18.5; see
+	// sandbox.Build).
 	base = xdg.Unset(base, profile.EnvConfigDir)
 	base = home.Env(base, realHome, dataHome)
 	if err := configureV2(engine, store, name, &base, opts.WindowTitle); err != nil {

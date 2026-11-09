@@ -863,7 +863,7 @@ deploy
 | `HOME`, `XDG_CONFIG_HOME` | — | Redefined **by** `ocp` in isolated mode |
 | `XDG_DATA_HOME` | — | Redefined **by** `ocp` only in profiles with [isolated data](#isolated-data-one-account-per-profile) |
 | `XDG_STATE_HOME` | — | Redefined **by** `ocp` for V2 profiles to isolate the background service |
-| `OPENCODE_CONFIG_DIR` | — | Set **by** `ocp` only in `--shared` mode |
+| `OPENCODE_CONFIG_DIR` | — | Removed **by** `ocp` in isolated mode, including the installed launcher; set **by** `ocp` only in `--shared` mode |
 | `OPENCODE_CLI_CONFIG_CONTENT` | — | Set **by** `ocp` for V2 window-title control unless already set |
 | `OPENCODE_PROFILE` | — | Set **by** `ocp` to the name of the running profile |
 | `OPENCODE_DISABLE_EXTERNAL_SKILLS`, `OPENCODE_DISABLE_PROJECT_CONFIG` | — | Set **by** `ocp` in V1 [strict mode](#strict-mode-closing-the-gap) |

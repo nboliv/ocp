@@ -3,6 +3,7 @@ package launch
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/nboliv/ocp/internal/profile"
@@ -87,6 +88,60 @@ func TestEnvironLeavesV1Alone(t *testing.T) {
 	}
 	if storeHasServicePort(t, dir) {
 		t.Error("a V1 profile should not get a service port")
+	}
+}
+
+// An inherited OPENCODE_CONFIG_DIR would add a global configuration directory
+// to a profile that is supposed to see only its own. The isolated launch must
+// remove it, not merely avoid setting it.
+func TestEnvironDropsTheInheritedConfigDir(t *testing.T) {
+	store := profile.NewStore(t.TempDir())
+	dir, err := store.Create("backend")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(EnvBin, fakeBinary(t, "1.18.10"))
+	t.Setenv(profile.EnvConfigDir, "/inherited/opencode")
+
+	env, err := Environ(store, "backend", dir, t.TempDir(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Lookup cannot tell "absent" from "defined but empty", and both mean the
+	// inherited variable survived.
+	for _, kv := range env {
+		if strings.HasPrefix(kv, profile.EnvConfigDir+"=") {
+			t.Errorf("env still carries %q", kv)
+		}
+	}
+}
+
+// Shared mode is the only mode that sets OPENCODE_CONFIG_DIR: the profile is a
+// layer on the global configuration, and an inherited value must not win.
+func TestEnvironSharedModeOverridesTheInheritedConfigDir(t *testing.T) {
+	store := profile.NewStore(t.TempDir())
+	dir, err := store.Create("backend")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(EnvBin, fakeBinary(t, "1.18.10"))
+	t.Setenv(profile.EnvConfigDir, "/inherited/opencode")
+
+	env, err := Environ(store, "backend", dir, t.TempDir(), Options{Shared: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := xdg.Lookup(env, profile.EnvConfigDir); got != dir {
+		t.Errorf("%s = %q, want the profile %q", profile.EnvConfigDir, got, dir)
+	}
+	var found int
+	for _, kv := range env {
+		if strings.HasPrefix(kv, profile.EnvConfigDir+"=") {
+			found++
+		}
+	}
+	if found != 1 {
+		t.Errorf("%s appears %d times, want exactly 1", profile.EnvConfigDir, found)
 	}
 }
 

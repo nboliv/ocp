@@ -11,6 +11,10 @@ Preparing the first public release.
 
 ### Fixed
 
+- Isolated profiles no longer inherit `OPENCODE_CONFIG_DIR` from the caller.
+  `ocp open`, `ocp exec`, `ocp activate` and the installed launcher remove it
+  before OpenCode starts, so a value exported globally can no longer add a
+  global configuration directory to a profile; `--shared` still sets it.
 - A V2 binary is no longer silently treated as V1. The engine now follows the
   binary unless the profile pins one with `.ocp-engine`; skipping V2 handling
   made the profile attach to the machine-wide V2 server and inherit its global

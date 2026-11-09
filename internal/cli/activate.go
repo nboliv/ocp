@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nboliv/ocp/internal/launch"
+	"github.com/nboliv/ocp/internal/profile"
 )
 
 func newActivateCmd(env *Env) *cobra.Command {
@@ -127,6 +128,12 @@ func writeActivation(w io.Writer, env *Env, asJSON, asShell bool) error {
 	for _, v := range changedEnv(vars) {
 		key, value, _ := splitEnv(v)
 		fmt.Fprintf(w, "export %s=%s\n", key, shellQuote(value))
+	}
+	// An export cannot take a variable away, and the isolated launcher needs
+	// the inherited value gone: left in place it would add a global
+	// configuration directory to the profile. Shared mode exports it above.
+	if !a.Shared && os.Getenv(profile.EnvConfigDir) != "" {
+		fmt.Fprintf(w, "unset %s\n", profile.EnvConfigDir)
 	}
 	return nil
 }

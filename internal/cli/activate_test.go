@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nboliv/ocp/internal/launch"
+	"github.com/nboliv/ocp/internal/profile"
 )
 
 // bindDemo creates the demo profile and binds a temporary directory to it, the
@@ -34,6 +37,37 @@ func TestActivateShell(t *testing.T) {
 
 // The launcher evals this output, so it must carry only what ocp changed and
 // nothing the shell would expand or refuse to export.
+// The launcher evals this output; an isolated profile must lose the inherited
+// configuration directory, which only an unset can do.
+func TestActivateShellUnsetsTheInheritedConfigDir(t *testing.T) {
+	h, _ := bindDemo(t)
+	t.Setenv(profile.EnvConfigDir, "/inherited/opencode")
+
+	out := h.mustRun("activate", "--shell")
+	if !strings.Contains(out, "unset "+profile.EnvConfigDir+"\n") {
+		t.Errorf("activate --shell = %q, want an unset of %s", out, profile.EnvConfigDir)
+	}
+	if strings.Contains(out, "export "+profile.EnvConfigDir+"=") {
+		t.Errorf("activate --shell = %q, want no export in isolated mode", out)
+	}
+}
+
+// Shared mode is the exception: the profile is a layer on the global config,
+// so the variable is exported and never unset.
+func TestActivateShellExportsTheConfigDirInSharedMode(t *testing.T) {
+	h, _ := bindDemo(t)
+	t.Setenv(profile.EnvConfigDir, "/inherited/opencode")
+	t.Setenv(launch.EnvSharedHome, "1")
+
+	out := h.mustRun("activate", "--shell")
+	if want := "export " + profile.EnvConfigDir + "='" + h.store.Path("demo") + "'"; !strings.Contains(out, want) {
+		t.Errorf("activate --shell = %q, missing %q", out, want)
+	}
+	if strings.Contains(out, "unset "+profile.EnvConfigDir) {
+		t.Errorf("activate --shell = %q, must not unset in shared mode", out)
+	}
+}
+
 func TestActivateShellHidesUnchangedEnv(t *testing.T) {
 	h, _ := bindDemo(t)
 	t.Setenv("OCP_TEST_SECRET", "hunter2")

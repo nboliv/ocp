@@ -52,6 +52,18 @@ func TestActivateShellUnsetsTheInheritedConfigDir(t *testing.T) {
 	}
 }
 
+// An exported but empty value is still defined: dropping the entry is about
+// presence, not content, and the direct launch path removes it either way.
+func TestActivateShellUnsetsAnEmptyConfigDir(t *testing.T) {
+	h, _ := bindDemo(t)
+	t.Setenv(profile.EnvConfigDir, "")
+
+	out := h.mustRun("activate", "--shell")
+	if !strings.Contains(out, "unset "+profile.EnvConfigDir+"\n") {
+		t.Errorf("activate --shell = %q, want an unset of %s", out, profile.EnvConfigDir)
+	}
+}
+
 // Shared mode is the exception: the profile is a layer on the global config,
 // so the variable is exported and never unset.
 func TestActivateShellExportsTheConfigDirInSharedMode(t *testing.T) {

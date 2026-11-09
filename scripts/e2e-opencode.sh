@@ -218,16 +218,19 @@ EOF
 	chmod +x "$work/stub/opencode"
 	ocp_dir=$(CDPATH= cd -- "$(dirname -- "$ocp_bin")" && pwd)
 	if "$ocp_bin" install >/dev/null; then
-		launcher_home=$(cd "$work/cwd" &&
-			PATH="$ocp_dir:$HOME/.local/bin:$PATH" \
-				OCP_OPENCODE_REAL="$work/stub/opencode" \
-				OPENCODE_CONFIG_DIR="$work/injected" \
-				"$HOME/.local/bin/opencode") || launcher_home=''
-		if [ "$launcher_home" = "HOME=$shadow" ]; then
-			ok "installed launcher applies the bound profile"
-		else
-			bad "installed launcher HOME = $launcher_home, want HOME=$shadow"
-		fi
+		# An exported empty value is defined too, so both must disappear.
+		for inherited in "$work/injected" ""; do
+			launcher_out=$(cd "$work/cwd" &&
+				PATH="$ocp_dir:$HOME/.local/bin:$PATH" \
+					OCP_OPENCODE_REAL="$work/stub/opencode" \
+					OPENCODE_CONFIG_DIR="$inherited" \
+					"$HOME/.local/bin/opencode") || launcher_out=''
+			if [ "$launcher_out" = "HOME=$shadow" ]; then
+				ok "installed launcher applies the bound profile (OPENCODE_CONFIG_DIR=${inherited:-empty})"
+			else
+				bad "installed launcher output = $launcher_out, want HOME=$shadow"
+			fi
+		done
 	else
 		bad "ocp install failed"
 	fi

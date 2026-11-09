@@ -132,7 +132,7 @@ func writeActivation(w io.Writer, env *Env, asJSON, asShell bool) error {
 	// An export cannot take a variable away, and the isolated launcher needs
 	// the inherited value gone: left in place it would add a global
 	// configuration directory to the profile. Shared mode exports it above.
-	if !a.Shared && os.Getenv(profile.EnvConfigDir) != "" {
+	if _, defined := os.LookupEnv(profile.EnvConfigDir); defined && !a.Shared {
 		fmt.Fprintf(w, "unset %s\n", profile.EnvConfigDir)
 	}
 	return nil

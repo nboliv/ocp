@@ -21,11 +21,15 @@ jobs:
           # make release derives the version from `git describe`, which needs
           # the tags.
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-          cache: true
+          # This job publishes a release built at runtime, so a poisoned module
+          # cache could reach the artifact zizmor's cache-poisoning audit warns
+          # about. Cold builds are the cost.
+          cache: false
 
       - name: validate
         run: |

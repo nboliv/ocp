@@ -393,8 +393,8 @@ message reminds you to put it there. The real binary is recorded in
 it, `PATH` alone cannot find it again; moving the real binary is picked up by
 the next `ocp install`.
 
-`ocp install --force` replaces an existing ocp wrapper. Any other file at that
-path is only overwritten with `--force`.
+An existing ocp wrapper is simply replaced. Any other file at that path is only
+overwritten with `--force`.
 
 One invocation without the launcher:
 
@@ -418,8 +418,8 @@ them. `ocp cleanup` finds them:
 ```console
 $ ocp cleanup --dry-run
 the following orphaned directories would be deleted:
-  /Users/you/.config/opencode-profiles/.homes/gone  (shadow HOME — only symlinks)
   /Users/you/.config/opencode-profiles/.data/gone  (credentials, sessions and history)
+  /Users/you/.config/opencode-profiles/.homes/gone  (shadow HOME — only symlinks)
 nothing was deleted (--dry-run)
 ```
 

@@ -382,8 +382,8 @@ colocá-lo lá. O binário real é registrado em `~/.local/bin/.opencode-real` n
 instalação, porque depois que o wrapper o sombreia o `PATH` sozinho não o
 encontra mais; mover o binário real é percebido no próximo `ocp install`.
 
-`ocp install --force` substitui um wrapper do ocp existente. Qualquer outro
-arquivo nesse caminho só é sobrescrito com `--force`.
+Um wrapper do ocp existente é simplesmente substituído. Qualquer outro arquivo
+nesse caminho só é sobrescrito com `--force`.
 
 Uma execução sem o launcher:
 
@@ -407,8 +407,8 @@ junto. O `ocp cleanup` os encontra:
 ```console
 $ ocp cleanup --dry-run
 the following orphaned directories would be deleted:
-  /Users/voce/.config/opencode-profiles/.homes/gone  (shadow HOME — only symlinks)
   /Users/voce/.config/opencode-profiles/.data/gone  (credentials, sessions and history)
+  /Users/voce/.config/opencode-profiles/.homes/gone  (shadow HOME — only symlinks)
 nothing was deleted (--dry-run)
 ```
 

@@ -190,10 +190,30 @@ run_assertions() {
 		bad "could not bind the scratch cwd to demo"
 	fi
 
+	# AC-6: an inherited OPENCODE_CONFIG_DIR must not reach the isolated child.
+	# It adds a global configuration directory to the profile, which is the
+	# leak the shadow HOME exists to close.
+	if direct_env=$(cd "$work/cwd" &&
+		OPENCODE_CONFIG_DIR="$work/injected" "$ocp_bin" exec demo -- env); then
+		case "$direct_env" in
+		*OPENCODE_CONFIG_DIR=*) bad "direct launch leaked the inherited OPENCODE_CONFIG_DIR" ;;
+		*"HOME=$shadow"*) ok "inherited OPENCODE_CONFIG_DIR dropped from the direct launch" ;;
+		*) bad "direct launch did not run in the shadow HOME" ;;
+		esac
+	else
+		bad "ocp exec failed"
+	fi
+
+	# The stub mirrors the two variables the wrapper must hand over: the stub
+	# prints the variable only when it is defined, so a surviving inherited
+	# value changes the output.
 	mkdir -p "$work/stub"
 	cat >"$work/stub/opencode" <<'EOF'
 #!/bin/sh
 printf 'HOME=%s\n' "$HOME"
+if [ -n "${OPENCODE_CONFIG_DIR+set}" ]; then
+	printf 'OPENCODE_CONFIG_DIR=%s\n' "$OPENCODE_CONFIG_DIR"
+fi
 EOF
 	chmod +x "$work/stub/opencode"
 	ocp_dir=$(CDPATH= cd -- "$(dirname -- "$ocp_bin")" && pwd)
@@ -201,6 +221,7 @@ EOF
 		launcher_home=$(cd "$work/cwd" &&
 			PATH="$ocp_dir:$HOME/.local/bin:$PATH" \
 				OCP_OPENCODE_REAL="$work/stub/opencode" \
+				OPENCODE_CONFIG_DIR="$work/injected" \
 				"$HOME/.local/bin/opencode") || launcher_home=''
 		if [ "$launcher_home" = "HOME=$shadow" ]; then
 			ok "installed launcher applies the bound profile"

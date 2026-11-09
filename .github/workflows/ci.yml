@@ -263,6 +263,78 @@ jobs:
           PINACT="$(go env GOPATH)/bin/pinact" go test -count=1 ./scripts/check-action-pins
           go run ./scripts/check-action-pins -pinact "$(go env GOPATH)/bin/pinact"
 
+  # The three gates below answer questions the jobs above cannot: what the
+  # workflows mean, what the history contains, and which file-handling patterns
+  # our own Go reaches for. Each is pinned by version the way staticcheck and
+  # govulncheck are, and none of them needs a new Action — so `pins` keeps its
+  # current scope.
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A Python tool, and the runner's system python is externally managed
+      # (PEP 668), so the venv is the install path rather than a bare pip.
+      - name: audit the workflows
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zizmor"
+          "$RUNNER_TEMP/zizmor/bin/pip" install --quiet --disable-pip-version-check zizmor==1.32.0
+          "$RUNNER_TEMP/zizmor/bin/zizmor" --min-severity=medium .github/workflows
+
+  gitleaks:
+    name: secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The scan reads commits, not the working tree.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: scan the history for secrets
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          "$(go env GOPATH)/bin/gitleaks" detect --redact -v
+
+  gosec:
+    name: gosec
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # This program reads a path, writes a path and execs a binary, so the
+      # structural rules fire on the design rather than on a defect: G104
+      # unhandled errors, G204 subprocess from a variable, G301/G306 file modes,
+      # G304 path from a variable, G703 traversal by concatenation. What remains
+      # is the rest of the catalogue — the race-prone walk in a handler (G122)
+      # and everything else.
+      - name: run gosec
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+          "$(go env GOPATH)/bin/gosec" \
+            -exclude=G104,G204,G301,G304,G306,G703 \
+            -exclude-dir=.worktree \
+            -exclude-generated \
+            ./...
+
   fuzz:
     name: fuzz
     runs-on: ubuntu-latest

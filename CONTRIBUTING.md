@@ -76,7 +76,10 @@ rather than on a defect — `G104` unhandled errors, `G204` subprocess from a
 variable, `G301`/`G306` file modes, `G304` path from a variable and `G703`
 traversal by concatenation — so it gates on the rest of the catalogue. zizmor
 needs Python and therefore runs in CI only: install it with `pipx` or a venv as
-the job does, and run `zizmor --min-severity=medium .github/workflows`.
+the job does, and run
+`zizmor --persona=auditor --min-severity=medium .github/workflows`. The
+`auditor` persona is what surfaces the `artipacked` finding; the default
+`regular` persona suppresses it even at informational severity.
 
 The CLI runs one command per process and keeps no shared mutable state between
 invocations, so there is no concurrency surface to test today; that changes the

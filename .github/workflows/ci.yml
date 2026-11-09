@@ -279,11 +279,15 @@ jobs:
 
       # A Python tool, and the runner's system python is externally managed
       # (PEP 668), so the venv is the install path rather than a bare pip.
+      # `auditor` is required, not cosmetic: the default `regular` persona
+      # suppresses `artipacked` (credential persistence through checkout) even at
+      # informational severity, which would leave a token in .git/config
+      # undetected. Measured on zizmor 1.32.0.
       - name: audit the workflows
         run: |
           python3 -m venv "$RUNNER_TEMP/zizmor"
           "$RUNNER_TEMP/zizmor/bin/pip" install --quiet --disable-pip-version-check zizmor==1.32.0
-          "$RUNNER_TEMP/zizmor/bin/zizmor" --min-severity=medium .github/workflows
+          "$RUNNER_TEMP/zizmor/bin/zizmor" --persona=auditor --min-severity=medium .github/workflows
 
   gitleaks:
     name: secrets

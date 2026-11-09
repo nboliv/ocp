@@ -39,6 +39,13 @@ jobs:
       - name: go vet
         run: go vet ./...
 
+      # The Markdown is part of the deliverable: a citation that resolves to
+      # nothing, a scaffold block the binary no longer produces, or a command
+      # line naming a flag the CLI does not have fails here. No path filter, so
+      # a PR that changes only internal/ still runs it.
+      - name: docs
+        run: go run ./scripts/check-docs
+
       - name: go build
         run: go build -trimpath -buildvcs=false ./...
 
@@ -132,6 +139,23 @@ jobs:
               exit 1
             fi
           done
+
+  gofix:
+    name: Go modernizers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: check Go modernizers
+        run: make fix-check
 
   cross-build:
     name: cross-build

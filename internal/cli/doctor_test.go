@@ -256,7 +256,7 @@ func TestDoctorWarnsAboutMissingCurrentProfile(t *testing.T) {
 	fakeDataHome(t)
 	h := newHarness(t)
 	h.mustRun("new", "backend")
-	h.mustRun("backend")
+	h.mustRun("open", "backend")
 	if err := os.RemoveAll(h.store.Path("backend")); err != nil {
 		t.Fatal(err)
 	}

@@ -15,8 +15,9 @@ be handled.
 
 ## Getting set up
 
-Requires **Go 1.22+**. The build uses `CGO_ENABLED=0`, so there is no C
-toolchain to install.
+Requires **Go 1.22+**. The module declares `go 1.26.0`, so Go automatically
+selects the Go 1.26 toolchain for module commands. The build uses
+`CGO_ENABLED=0`, so there is no C toolchain to install.
 
 ```bash
 git clone https://github.com/nboliv/ocp.git
@@ -36,7 +37,15 @@ Enable the hooks once:
 git config core.hooksPath .githooks
 ```
 
-Before each commit, the pre-commit hook runs `make test`. Before each push, the pre-push hook runs `make install` from the current worktree. A failed command blocks the commit or push.
+Before each commit, the pre-commit hook runs `make fix`, then `make docs`, then
+`make test`.
+On a feature branch, `make fix` applies modernizers only to packages containing
+staged Go files, while `make fix-check` covers every package changed on the
+branch, committed or staged; on `master`, both check the whole module. Rewritten
+files are restaged, but the hook refuses to rewrite a file with unstaged edits. Run
+`make fix` directly to apply modernizers or `make fix-check` to check without
+editing. Before each push, the pre-push hook runs `make install` from the current
+worktree. A failed command blocks the commit or push.
 
 ## Before opening a pull request
 
@@ -44,12 +53,16 @@ Run what CI runs:
 
 ```bash
 make lint
+make fix-check
+make docs
 go test -race -shuffle=on -count=2 ./...
 go build -trimpath -buildvcs=false ./...
 go mod tidy
 ```
 
-CI additionally checks module consistency, runs `staticcheck` and
+CI checks Go modernizers in packages changed by a pull request (and across the
+whole module on pushes to `master`). It additionally checks module consistency,
+runs `staticcheck` and
 `govulncheck`, enforces at least 70% test coverage, builds on Linux and macOS,
 and cross-compiles for `darwin/linux` on `amd64/arm64` (`make release`). The
 release workflow repeats the formatting, vet, build, race and vulnerability
@@ -58,6 +71,17 @@ checks before publishing, so a broken tag cannot ship.
 The CLI runs one command per process and keeps no shared mutable state between
 invocations, so there is no concurrency surface to test today; that changes the
 moment a command starts spawning workers, and the test should land with it.
+
+## Documentation
+
+`make docs` fails when the Markdown disagrees with the code: a `` `path:line` ``
+citation that resolves to nothing, a block marked `<!-- docs:scaffold ... -->`
+that no longer matches what `ocp new` writes, or an `ocp` command line naming a
+command or flag the CLI does not have. Every `ocp` line starts with a command,
+so there is nothing to exempt: the first token is checked against the cobra
+tree, and `open` is the only command whose arguments after the profile name
+belong to opencode. Both `README.md` and `README.pt-BR.md` are checked, so a
+change that updates one language and not the other fails.
 
 ## Pinned tool and action versions
 
@@ -87,7 +111,33 @@ change — never revert to `@latest` or a tag reference.
 Required CI checks must be enabled in GitHub branch protection for `master`
 (repository setting; it cannot be expressed in the workflow files). The
 repository should require the Linux and macOS test jobs, `staticcheck`,
-`govulncheck`, module consistency, and cross-build checks before merging.
+`govulncheck`, module consistency, cross-build, Go modernizer, pinned-action,
+and `linked issue` checks before merging.
+
+### Linked issue
+
+Every human-authored pull request must close an open issue in this repository,
+so the work stays traceable after the merge. The `linked issue` job reads the
+same list GitHub closes issues from, so a `Closes #<n>` line in the body and a
+link made from the pull request sidebar count the same; a pull request with no
+link, or whose only links point at closed issues, fails. Bot-authored pull
+requests — Dependabot's weekly bumps — are exempt.
+
+The gate lives in its own workflow and re-runs whenever the pull-request body
+changes, so adding the `Closes #<n>` line after opening is enough. A link made
+only from the sidebar does not fire an event: re-run the `linked issue` check
+once after adding one.
+
+The check name is an interface: the merge gate is a ruleset on `master` that
+requires `linked issue`, so renaming the job or its `name:` silently un-gates
+merges. Enable it under *Settings → Rules → New branch ruleset*, targeting
+`master` and adding `linked issue` as a required status check. Rulesets have no
+per-user bypass; the bypass list accepts repository roles, so add the
+**administrator** role — the one path the owner keeps to merge anyway. Until
+the check is required the job is advisory: it turns red and says why, but
+nothing stops the merge. This repository is private on a plan without rulesets
+or branch protection today (both endpoints answer `403`), so enabling the
+ruleset is one settings change once it becomes public or gains a paid plan.
 
 ## Conventions
 

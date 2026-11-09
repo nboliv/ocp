@@ -80,7 +80,7 @@ func readBinding(path string) (string, error) {
 	}
 	// Only the first non-empty line: the rest may be a comment.
 	var name string
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
 			name = line
 			break

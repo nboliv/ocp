@@ -25,3 +25,6 @@ ideas/
 
 # Local bug reports — the issue tracker is the source of truth
 bug-report/
+
+# The ocp project binding — a personal profile tie, not part of the project
+.ocp

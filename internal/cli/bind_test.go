@@ -36,7 +36,7 @@ func TestBindPicksTheProfileWithoutArguments(t *testing.T) {
 	h.mustRun("new", "backend")
 	h.mustRun("new", "frontend")
 	// The last used is frontend: the binding has to beat that.
-	h.mustRun("frontend")
+	h.mustRun("open", "frontend")
 
 	project := t.TempDir()
 	chdir(t, project)

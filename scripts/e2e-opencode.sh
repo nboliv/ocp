@@ -60,7 +60,7 @@ list_agents() {
 }
 
 list_profile_agents() {
-	"$ocp_bin" "$1" agent list
+	"$ocp_bin" open "$1" agent list
 }
 
 run_assertions() {
@@ -122,7 +122,7 @@ run_assertions() {
 	# AC-1: the profile's config root is the shadow HOME, inside the store.
 	# Pinned to `demo`'s own shadow: `.homes/*` alone would pass if `demo`
 	# resolved to some other profile's home.
-	cfg=$("$ocp_bin" demo debug paths | awk '$1 == "config" { print $2 }')
+	cfg=$("$ocp_bin" open demo debug paths | awk '$1 == "config" { print $2 }')
 	case "$cfg" in
 	"$OCP_PROFILES_DIR"/.homes/demo/*) ok "config inside store ($cfg)" ;;
 	*) bad "config escaped demo's shadow home: $cfg" ;;
@@ -156,7 +156,7 @@ run_assertions() {
 	set +e
 	opencode debug nonexistent >/dev/null 2>&1
 	want=$?
-	"$ocp_bin" demo debug nonexistent >/dev/null 2>&1
+	"$ocp_bin" open demo debug nonexistent >/dev/null 2>&1
 	got=$?
 	set -e
 	if [ "$want" -ne 0 ] && [ "$got" -eq "$want" ]; then
@@ -170,6 +170,69 @@ run_assertions() {
 		ok "doctor clean"
 	else
 		bad "doctor reported errors"
+	fi
+
+	# AC-5: activate parses ocp's own flags even though the wrapped command's
+	# flags pass through, and the launcher installed by "ocp install" applies
+	# the bound profile. The wrapper is pointed at a stub real binary, so no
+	# opencode starts here.
+	shadow="$OCP_PROFILES_DIR/.homes/demo"
+	if (cd "$work/cwd" && "$ocp_bin" bind demo >/dev/null); then
+		if shell_out=$(cd "$work/cwd" && "$ocp_bin" activate --shell); then
+			case "$shell_out" in
+			*"export HOME='$shadow'"*) ok "activate --shell exports the bound profile" ;;
+			*) bad "activate --shell did not export HOME=$shadow" ;;
+			esac
+		else
+			bad "activate --shell failed"
+		fi
+	else
+		bad "could not bind the scratch cwd to demo"
+	fi
+
+	# AC-6: an inherited OPENCODE_CONFIG_DIR must not reach the isolated child.
+	# It adds a global configuration directory to the profile, which is the
+	# leak the shadow HOME exists to close.
+	if direct_env=$(cd "$work/cwd" &&
+		OPENCODE_CONFIG_DIR="$work/injected" "$ocp_bin" exec demo -- env); then
+		case "$direct_env" in
+		*OPENCODE_CONFIG_DIR=*) bad "direct launch leaked the inherited OPENCODE_CONFIG_DIR" ;;
+		*"HOME=$shadow"*) ok "inherited OPENCODE_CONFIG_DIR dropped from the direct launch" ;;
+		*) bad "direct launch did not run in the shadow HOME" ;;
+		esac
+	else
+		bad "ocp exec failed"
+	fi
+
+	# The stub mirrors the two variables the wrapper must hand over: the stub
+	# prints the variable only when it is defined, so a surviving inherited
+	# value changes the output.
+	mkdir -p "$work/stub"
+	cat >"$work/stub/opencode" <<'EOF'
+#!/bin/sh
+printf 'HOME=%s\n' "$HOME"
+if [ -n "${OPENCODE_CONFIG_DIR+set}" ]; then
+	printf 'OPENCODE_CONFIG_DIR=%s\n' "$OPENCODE_CONFIG_DIR"
+fi
+EOF
+	chmod +x "$work/stub/opencode"
+	ocp_dir=$(CDPATH= cd -- "$(dirname -- "$ocp_bin")" && pwd)
+	if "$ocp_bin" install >/dev/null; then
+		# An exported empty value is defined too, so both must disappear.
+		for inherited in "$work/injected" ""; do
+			launcher_out=$(cd "$work/cwd" &&
+				PATH="$ocp_dir:$HOME/.local/bin:$PATH" \
+					OCP_OPENCODE_REAL="$work/stub/opencode" \
+					OPENCODE_CONFIG_DIR="$inherited" \
+					"$HOME/.local/bin/opencode") || launcher_out=''
+			if [ "$launcher_out" = "HOME=$shadow" ]; then
+				ok "installed launcher applies the bound profile (OPENCODE_CONFIG_DIR=${inherited:-empty})"
+			else
+				bad "installed launcher output = $launcher_out, want HOME=$shadow"
+			fi
+		done
+	else
+		bad "ocp install failed"
 	fi
 
 	if [ "$fail" -eq 0 ]; then

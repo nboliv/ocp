@@ -6,12 +6,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nboliv/ocp/internal/profile"
 	"github.com/nboliv/ocp/internal/sandbox"
 )
 
 func TestExecRunsWithTheShadowHome(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
+	// exec always isolates: an inherited value must not reach the child.
+	t.Setenv(profile.EnvConfigDir, "/inherited/opencode")
 
 	h.mustRun("exec", "backend", "--", "echo", "hi")
 

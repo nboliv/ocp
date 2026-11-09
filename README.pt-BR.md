@@ -27,7 +27,7 @@ O `ocp` resolve isso montando um `$HOME` sombra por perfil — os detalhes estã
 $ opencode debug skill | jq length          # instalação global
 24
 
-$ ocp novo-perfil debug skill | jq length   # perfil isolado
+$ ocp open novo-perfil debug skill | jq length   # perfil isolado
 1
 ```
 
@@ -40,7 +40,7 @@ $ ocp list
   frontend
   teste-plugin-x
 
-$ ocp backend            # abre o opencode isolado no perfil backend
+$ ocp open backend       # abre o opencode isolado no perfil backend
 $ ocp                    # menu interativo
 ```
 
@@ -51,7 +51,9 @@ verdade — trabalho e pessoal na mesma máquina —, um perfil pode pedir
 
 ## Instalação
 
-Requer **Go 1.22+** (o build usa `CGO_ENABLED=0`, sem dependências de C).
+Requer **Go 1.22+**. O módulo declara `go 1.26.0`, então o Go seleciona
+automaticamente a toolchain Go 1.26 (o build usa `CGO_ENABLED=0`, sem
+dependências de C).
 
 ### Via `go install`
 
@@ -99,12 +101,12 @@ echo 'source <(ocp completion zsh)' >> ~/.zshrc
 echo 'source <(ocp completion bash)' >> ~/.bashrc
 ```
 
-Recarregue o shell (`exec $SHELL`) e o `TAB` passa a sugerir subcomandos **e** os
-perfis existentes, lidos do disco em tempo real:
+Recarregue o shell (`exec $SHELL`) e o `TAB` completa os comandos; depois de
+`open` ele também sugere os perfis existentes, lidos do disco em tempo real:
 
 ```console
-$ ocp <TAB>
-agents  clone  completion  current  list  new  path  plugins  skills   backend  backoffice  frontend
+$ ocp open <TAB>
+backend  backoffice  frontend
 
 $ ocp path back<TAB>
 backend  backoffice
@@ -129,12 +131,14 @@ Na maioria das distribuições Linux o pacote já está instalado.
 
 ## Comandos
 
+O primeiro token é sempre um comando; o nome do perfil é argumento do `open`.
+
 | Comando | O que faz |
 | --- | --- |
 | `ocp` | Abre o perfil do [vínculo do projeto](#vínculo-de-projeto), ou escolhe um interativamente |
-| `ocp <perfil> [args...]` | Abre o `opencode` com esse perfil, repassando `args` |
-| `ocp --shared <perfil>` | Abre sem isolamento: soma o perfil à config global |
-| `ocp --strict <perfil>` | Abre em [modo estrito](#o-modo-estrito-fechando-a-brecha), ignorando o que vem do `cwd` |
+| `ocp open <perfil> [args...]` | Abre o `opencode` com esse perfil, repassando `args` |
+| `ocp open --shared <perfil>` | Abre sem isolamento: soma o perfil à config global |
+| `ocp open --strict <perfil>` | Abre em [modo estrito](#o-modo-estrito-fechando-a-brecha), ignorando o que vem do `cwd` |
 | `ocp list` | Lista os perfis disponíveis (`*` marca o último usado) |
 | `ocp show <perfil>` | Mostra caminhos, modo de dados, agente padrão e contagens |
 | `ocp doctor` | Diagnostica a instalação e os perfis |
@@ -153,10 +157,10 @@ Na maioria das distribuições Linux o pacote já está instalado.
 | `ocp skills add <perfil> <nome> [--from <caminho>]` | Copia uma skill global para o perfil |
 | `ocp commands <perfil>` | Lista os comandos do perfil com sua `description:` |
 | `ocp plugins <perfil>` | Lista os plugins (`.js`/`.ts`) do perfil |
-| `ocp agents rm <perfil> <nome>...` | Remove agentes do perfil |
-| `ocp skills rm <perfil> <nome>...` | Remove skills do perfil |
-| `ocp commands rm <perfil> <nome>...` | Remove comandos do perfil |
-| `ocp plugins rm <perfil> <nome>...` | Remove plugins do perfil |
+| `ocp agents rm <perfil> [nome...]` | Remove agentes do perfil (`-f` pula a confirmação) |
+| `ocp skills rm <perfil> [nome...]` | Remove skills do perfil (`-f` pula a confirmação) |
+| `ocp commands rm <perfil> [nome...]` | Remove comandos do perfil (`-f` pula a confirmação) |
+| `ocp plugins rm <perfil> [nome...]` | Remove plugins do perfil (`-f` pula a confirmação) |
 | `ocp current` | Mostra o último perfil usado |
 | `ocp path <perfil>` | Mostra o caminho absoluto do perfil |
 | `ocp completion [bash\|zsh]` | Gera o script de autocomplete |
@@ -177,15 +181,15 @@ $ ocp doctor --json | jq '.errors'
 0
 ```
 
-`ocp rm` e `ocp clear` aceitam `--dry-run`, que lista o que seria apagado sem
-apagar nada — é a forma de conferir em script, onde não há confirmação
-interativa.
+`ocp rm`, `ocp clear` e `ocp <tipo> rm` aceitam `--dry-run`, que lista o que
+seria apagado sem apagar nada — é a forma de conferir em script, onde não há
+confirmação interativa.
 
 Erros vão para o **stderr** com código de saída diferente de zero. Quando o perfil
 não existe, o `ocp` lista os disponíveis como sugestão:
 
 ```console
-$ ocp bakend
+$ ocp open bakend
 ocp: profile "bakend" not found in /Users/voce/.config/opencode-profiles
 available profiles:
   backend
@@ -196,11 +200,12 @@ $ echo $?
 
 ### Repassando argumentos ao OpenCode
 
-Tudo depois do nome do perfil vai direto para o `opencode`, sem o `ocp` interpretar:
+Tudo depois do nome do perfil vai direto para o `opencode`, sem o `ocp`
+interpretar — por isso é o `open` que recebe esses argumentos:
 
 ```bash
-ocp backend run "explique o módulo de billing"
-ocp backend --model anthropic/claude-opus-5
+ocp open backend run "explique o módulo de billing"
+ocp open backend --model anthropic/claude-opus-5
 ```
 
 ### Vínculo de projeto
@@ -327,7 +332,7 @@ environment:
 profiles:
   [ok]    backend — 3 agents, 2 skills, 1 command, 1 plugin; shared data
   [warn]  pessoal — 1 agent, 0 skills, 0 commands, 0 plugins; isolated data, still without credentials
-          authenticate when opening it: ocp pessoal
+          authenticate when opening it: ocp open pessoal
 
 diagnosis: no errors, 1 warning
 ```
@@ -376,6 +381,7 @@ configuração global funciona sem reorganizar nada.
 
 `ocp new backend` gera:
 
+<!-- docs:scaffold backend/opencode.json -->
 ```jsonc
 // backend/opencode.json
 {
@@ -384,6 +390,7 @@ configuração global funciona sem reorganizar nada.
 }
 ```
 
+<!-- docs:scaffold backend/agent/backend.md -->
 ```markdown
 <!-- backend/agent/backend.md -->
 ---
@@ -565,7 +572,7 @@ delete? [y/N]:
 $ opencode debug skill | jq length          # instalação global
 24
 
-$ ocp novo-perfil debug skill | jq length   # perfil isolado
+$ ocp open novo-perfil debug skill | jq length   # perfil isolado
 1                                           # só a skill built-in
 ```
 
@@ -576,7 +583,7 @@ diferentes em cada perfil e testá-los sem interferência:
 ```bash
 ocp new teste-plugin-x
 # edite o opencode.json do perfil para instalar só o plugin X
-ocp teste-plugin-x
+ocp open teste-plugin-x
 ```
 
 ### Skills instaladas com `npx skills`
@@ -598,10 +605,10 @@ ocp: npx skills add mattpocock/skills -g ... (HOME of profile "backend")
   ✓ code-review (copied)
     → ~/.agents/skills/code-review          # = <perfil>/.agents/skills/
 
-$ ocp backend debug skill | grep location
+$ ocp open backend debug skill | grep location
 "location": ".../.homes/backend/.agents/skills/code-review/SKILL.md"
 
-$ ocp outro-perfil debug skill | grep -c location
+$ ocp open outro-perfil debug skill | grep -c location
 0                                            # nenhum outro perfil enxerga
 ```
 
@@ -664,7 +671,7 @@ não interrompe. Ou seja: **trabalhando dentro de um projeto versionado, não h�
 vazamento**. Quando o `ocp` detecta o caso ruim, ele avisa antes de abrir:
 
 ```console
-$ cd ~ && ocp backend
+$ cd ~ && ocp open backend
 ocp: warning: the current directory is your home.
 ocp: opencode will treat /Users/voce as the project root and load ~/.claude,
 ocp: ~/.agents and ~/.opencode from there,
@@ -686,10 +693,10 @@ Um perfil V1 estrito abre com as duas ligadas. Medido no opencode 1.18.10, no pi
 caso — um diretório dentro do home, sem repositório git acima:
 
 ```console
-$ ocp medir debug skill | jq length      # perfil comum
+$ ocp open medir debug skill | jq length      # perfil comum
 37
 
-$ ocp estrito debug skill | jq length    # perfil estrito
+$ ocp open estrito debug skill | jq length    # perfil estrito
 1                                        # só a built-in
 ```
 
@@ -697,7 +704,7 @@ Ligue por perfil, por execução ou para tudo:
 
 ```bash
 ocp new revisao --strict     # o perfil nasce estrito (marcador .ocp-strict)
-ocp --strict backend         # só desta vez
+ocp open --strict backend    # só desta vez
 export OCP_STRICT=1          # para todos os perfis
 ```
 
@@ -742,7 +749,7 @@ Se você quiser o comportamento de camada — o perfil somado à configuração
 global, sem `HOME` sombra:
 
 ```bash
-ocp --shared backend        # pontual
+ocp open --shared backend   # pontual
 export OCP_SHARED_HOME=1    # permanente
 ```
 
@@ -798,6 +805,10 @@ ocp skills rm backend deploy migrar    # remove várias skills
 ocp commands rm backend commit
 ocp plugins rm backend hooks
 
+ocp skills rm backend                  # picker, depois confirmação
+ocp skills rm backend deploy -f        # sem perguntas
+ocp skills rm backend deploy --dry-run # mostra, não apaga
+
 ocp clear backend                      # esvazia agentes+skills+comandos+plugins
 ocp clear backend --only skills,plugins
 ocp rm backend                         # apaga o perfil inteiro
@@ -805,10 +816,16 @@ ocp rm backend                         # apaga o perfil inteiro
 
 Os nomes casam tanto com o `name:` do frontmatter quanto com o nome do arquivo.
 Se algum nome não existir, **nada é removido** e o `ocp` lista o que há
-disponível. `clear` e `rm` pedem confirmação; `-f` pula. `ocp rm` também apaga o
-HOME sombra do perfil.
+disponível. Sem nome e com um terminal, `ocp <tipo> rm` mostra um picker com os
+itens do perfil.
 
-O `TAB` completa os nomes dos itens do perfil:
+Toda remoção pede confirmação; `-f` (ou `--force`) pula. Isso vale também para
+a forma sem flags, que antes apagava em silêncio — um script precisa passar `-f`:
+sem terminal, a confirmação lê um fim de entrada, conta como não, e nada é
+apagado. `--dry-run` mostra o que sairia sem apagar nada.
+
+`clear` e `rm` pedem a mesma confirmação, e o `ocp rm` também apaga o HOME
+sombra do perfil. O `TAB` completa os nomes dos itens do perfil:
 
 ```console
 $ ocp skills rm backend dep<TAB>
@@ -829,7 +846,7 @@ deploy
 | `HOME`, `XDG_CONFIG_HOME` | — | Redefinidas **pelo** `ocp` no modo isolado |
 | `XDG_DATA_HOME` | — | Redefinida **pelo** `ocp` só em perfis com [dados isolados](#dados-isolados-uma-conta-por-perfil) |
 | `XDG_STATE_HOME` | — | Redefinida **pelo** `ocp` em perfis V2 para isolar o serviço em segundo plano |
-| `OPENCODE_CONFIG_DIR` | — | Definida **pelo** `ocp` apenas no modo `--shared` |
+| `OPENCODE_CONFIG_DIR` | — | Removida **pelo** `ocp` no modo isolado, inclusive no launcher instalado; definida **pelo** `ocp` apenas no modo `--shared` |
 | `OPENCODE_CLI_CONFIG_CONTENT` | — | Definida **pelo** `ocp` para título da janela V2, salvo se já estiver definida |
 | `OPENCODE_PROFILE` | — | Definida **pelo** `ocp` com o nome do perfil em execução |
 | `OPENCODE_DISABLE_EXTERNAL_SKILLS`, `OPENCODE_DISABLE_PROJECT_CONFIG` | — | Definidas **pelo** `ocp` no modo estrito V1; V2 define apenas a variável de config do projeto |

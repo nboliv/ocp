@@ -74,14 +74,34 @@ func Set(env []string, key, value string) []string {
 	return append(out, prefix+value)
 }
 
+// Unset returns a copy of env without any occurrence of the given keys. It is
+// what removes an inherited variable from the child environment, which Set
+// cannot do: setting a key to the empty string still leaves it defined.
+func Unset(env []string, keys ...string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		drop := false
+		for _, key := range keys {
+			if strings.HasPrefix(kv, key+"=") {
+				drop = true
+				break
+			}
+		}
+		if !drop {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
 // Lookup returns the value of key in env, or "" when the key is not there.
 // Unlike os.Getenv, it inspects the environment that will be handed to the
 // child process, not the current one.
 func Lookup(env []string, key string) string {
 	prefix := key + "="
 	for _, kv := range env {
-		if strings.HasPrefix(kv, prefix) {
-			return strings.TrimPrefix(kv, prefix)
+		if after, ok := strings.CutPrefix(kv, prefix); ok {
+			return after
 		}
 	}
 	return ""

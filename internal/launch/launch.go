@@ -164,9 +164,13 @@ func Environ(store *profile.Store, name, profileDir, realHome string, opts Optio
 	if err != nil {
 		return nil, err
 	}
-	// OPENCODE_CONFIG_DIR is left out on purpose: inside the sandbox the
+	// OPENCODE_CONFIG_DIR is removed on purpose: inside the sandbox the
 	// profile already *is* ~/.config/opencode, and setting it again would make
-	// OpenCode load the same directory twice.
+	// OpenCode load the same directory twice. Removing it also drops an
+	// inherited value, which would otherwise add a global configuration
+	// directory to the profile (measured on opencode 1.18.5; see
+	// sandbox.Build).
+	base = xdg.Unset(base, profile.EnvConfigDir)
 	base = home.Env(base, realHome, dataHome)
 	if err := configureV2(engine, store, name, &base, opts.WindowTitle); err != nil {
 		return nil, err
@@ -213,6 +217,6 @@ func WarnCwdLeak(w io.Writer, cwd, realHome string, shared, strict bool) {
 	}
 	if leak := sandbox.CheckCwd(cwd, realHome); leak != nil {
 		fmt.Fprint(w, leak.Warning())
-		fmt.Fprintf(w, "ocp: or open it in strict mode: ocp --strict <profile>\n")
+		fmt.Fprintf(w, "ocp: or open it in strict mode: ocp open --strict <profile>\n")
 	}
 }

@@ -307,7 +307,7 @@ func checkCwd(c *checkCtx, r *report) {
 	}
 	r.warn("the current directory makes opencode treat %s as the project root", leak.Home)
 	r.detail("it would load %s from there, breaking the isolation", strings.Join(dirs, ", "))
-	r.detail("open it in strict mode (ocp --strict <profile>) or from inside the project")
+	r.detail("open it in strict mode (ocp open --strict <profile>) or from inside the project")
 	r.detail("to silence the warning, set %s", launch.EnvNoCwdWarning)
 }
 
@@ -383,7 +383,7 @@ func checkProfile(r *report, store *profile.Store, name string) {
 		r.ok("%s; shared data", summary)
 	case len(profile.CredentialsPresent(store.DataPath(name))) == 0:
 		r.warn("%s; isolated data, still without credentials", summary)
-		r.detail("authenticate when opening it: ocp %s", name)
+		r.detail("authenticate when opening it: ocp open %s", name)
 	default:
 		r.ok("%s; data isolated in %s", summary, store.DataPath(name))
 	}

@@ -37,7 +37,7 @@ func isolateData(store *profile.Store, name, srcData string) ([]string, error) {
 		}
 	}
 	if len(profile.CredentialsPresent(dataHome)) == 0 {
-		lines = append(lines, fmt.Sprintf("no credentials yet — authenticate on the first run (ocp %s)", name))
+		lines = append(lines, fmt.Sprintf("no credentials yet — authenticate on the first run (ocp open %s)", name))
 	}
 	return lines, nil
 }

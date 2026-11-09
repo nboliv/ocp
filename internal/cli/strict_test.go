@@ -32,14 +32,14 @@ func (h *harness) assertStrict(t *testing.T, want bool) {
 func TestLaunchWithoutStrictModeSetsNothing(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
-	h.mustRun("backend")
+	h.mustRun("open", "backend")
 	h.assertStrict(t, false)
 }
 
 func TestStrictFlagTurnsItOnAtLaunch(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend")
-	h.mustRun("--strict", "backend")
+	h.mustRun("open", "--strict", "backend")
 	h.assertStrict(t, true)
 }
 
@@ -50,7 +50,7 @@ func TestStrictMarkerTurnsItOnAtLaunch(t *testing.T) {
 	if !h.store.Strict("backend") {
 		t.Fatal("ocp new --strict did not mark the profile")
 	}
-	h.mustRun("backend")
+	h.mustRun("open", "backend")
 	h.assertStrict(t, true)
 }
 
@@ -59,7 +59,7 @@ func TestStrictEnvTurnsItOnAtLaunch(t *testing.T) {
 	h.mustRun("new", "backend")
 	t.Setenv("OCP_STRICT", "1")
 
-	h.mustRun("backend")
+	h.mustRun("open", "backend")
 	h.assertStrict(t, true)
 }
 
@@ -69,7 +69,7 @@ func TestStrictModeAppliesInSharedMode(t *testing.T) {
 
 	// The two are orthogonal: --shared decides where the config comes from,
 	// --strict decides what opencode ignores walking up from the cwd.
-	h.mustRun("--shared", "backend")
+	h.mustRun("open", "--shared", "backend")
 	h.assertStrict(t, true)
 	if got := h.launcher.envValue(profile.EnvConfigDir); got == "" {
 		t.Error("shared mode should still set OPENCODE_CONFIG_DIR")
@@ -79,7 +79,7 @@ func TestStrictModeAppliesInSharedMode(t *testing.T) {
 func TestV2UsesPrivateStateAndEngineSpecificStrictEnv(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend", "--engine", profile.EngineV2, "--strict")
-	h.mustRun("backend")
+	h.mustRun("open", "backend")
 
 	if got := h.launcher.envValue("XDG_STATE_HOME"); got != h.store.StatePath("backend") {
 		t.Errorf("XDG_STATE_HOME = %q, want private state %q", got, h.store.StatePath("backend"))
@@ -98,7 +98,7 @@ func TestV2UsesPrivateStateAndEngineSpecificStrictEnv(t *testing.T) {
 func TestV2NoRenameLeavesTerminalTitleAlone(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend", "--engine", profile.EngineV2)
-	h.mustRun("--no-rename", "backend")
+	h.mustRun("open", "--no-rename", "backend")
 	if got := h.launcher.envValue("OPENCODE_CLI_CONFIG_CONTENT"); got != "" {
 		t.Errorf("V2 inline CLI config = %q, want unset with --no-rename", got)
 	}
@@ -109,7 +109,7 @@ func TestV2PreservesCallerInlineCLIConfig(t *testing.T) {
 	content := `{"tabs":{"mode":"off"}}`
 	t.Setenv("OPENCODE_CLI_CONFIG_CONTENT", content)
 	h.mustRun("new", "backend", "--engine", profile.EngineV2)
-	h.mustRun("backend")
+	h.mustRun("open", "backend")
 	if got := h.launcher.envValue("OPENCODE_CLI_CONFIG_CONTENT"); got != content {
 		t.Errorf("caller inline CLI config = %q, want preserved %q", got, content)
 	}
@@ -118,7 +118,7 @@ func TestV2PreservesCallerInlineCLIConfig(t *testing.T) {
 func TestV2SharedModeKeepsPrivateStateAndWarnsAboutConfigDir(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "backend", "--engine", profile.EngineV2, "--strict")
-	out := h.mustRun("--shared", "backend")
+	out := h.mustRun("open", "--shared", "backend")
 	if got := h.launcher.envValue("XDG_STATE_HOME"); got != h.store.StatePath("backend") {
 		t.Errorf("shared V2 XDG_STATE_HOME = %q", got)
 	}
@@ -174,7 +174,7 @@ func fakeLeakyHome(t *testing.T) {
 func TestDoctorDoesNotWarnAboutTheCwdWhenTheProfileIsStrict(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "strict", "--strict")
-	h.mustRun("strict")
+	h.mustRun("open", "strict")
 	fakeLeakyHome(t)
 
 	out, err := h.run("doctor")
@@ -189,7 +189,7 @@ func TestDoctorDoesNotWarnAboutTheCwdWhenTheProfileIsStrict(t *testing.T) {
 func TestDoctorWarnsAboutTheCwdWhenTheProfileIsNotStrict(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("new", "normal")
-	h.mustRun("normal")
+	h.mustRun("open", "normal")
 	fakeLeakyHome(t)
 
 	out, err := h.run("doctor")
@@ -198,6 +198,9 @@ func TestDoctorWarnsAboutTheCwdWhenTheProfileIsNotStrict(t *testing.T) {
 	}
 	if !strings.Contains(out, "breaking the isolation") {
 		t.Errorf("doctor = %q, want the leak warning", out)
+	}
+	if !strings.Contains(out, "ocp open --strict <profile>") {
+		t.Errorf("doctor = %q, want a strict-mode hint that spells out the open command", out)
 	}
 }
 

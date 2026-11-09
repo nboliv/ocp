@@ -1,2 +1,5 @@
 #!/bin/sh
+set -e
+make fix
+make docs
 exec make test

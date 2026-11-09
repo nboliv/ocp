@@ -49,7 +49,7 @@ func TestMoveKeepsTheProfileOpenable(t *testing.T) {
 	h.mustRun("new", "backend")
 	h.mustRun("mv", "backend", "api")
 
-	h.mustRun("api")
+	h.mustRun("open", "api")
 	target, err := os.Readlink(filepath.Join(h.launcher.envValue("HOME"), ".config", "opencode"))
 	if err != nil {
 		t.Fatal(err)
@@ -99,14 +99,14 @@ func TestPerProfileBinaryBeatsTheDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h.mustRun("backend")
+	h.mustRun("open", "backend")
 	if h.launcher.bin != "/bin/ls" {
 		t.Errorf("bin = %q, want the binary pinned by the profile", h.launcher.bin)
 	}
 
 	// And a profile with no marker stays on the environment's default binary.
 	h.mustRun("new", "frontend")
-	h.mustRun("frontend")
+	h.mustRun("open", "frontend")
 	if h.launcher.bin != "/bin/echo" {
 		t.Errorf("bin = %q, want /bin/echo", h.launcher.bin)
 	}
@@ -119,7 +119,7 @@ func TestMissingPerProfileBinaryFails(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := h.run("backend")
+	out, err := h.run("open", "backend")
 	if err == nil {
 		t.Fatalf("want an error when the pinned binary is gone\n%s", out)
 	}

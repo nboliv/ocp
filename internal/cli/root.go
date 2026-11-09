@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,10 +22,18 @@ context (opencode.json, agent/*.md, skills/<name>/SKILL.md, plugin/*.js|ts).
 Activating a profile means running opencode with OPENCODE_CONFIG_DIR pointing
 at it.
 
-With no arguments, ocp uses the project binding (.ocp), then OCP_PROFILE, and
-only then shows a menu to pick the profile.
-With a profile name, it opens opencode directly, passing the remaining
-arguments along.
+The first token is always a command: "ocp open <profile> [args...]" opens
+opencode with that profile, and the other commands manage the profiles.
+
+With no command at all, ocp does what "ocp open" does with no profile: it uses
+the project binding (.ocp), then OCP_PROFILE, and only then shows a menu.`
+
+const openLong = `Open opencode with a profile.
+
+With no profile, it uses the project binding (.ocp), then OCP_PROFILE, and only
+then shows a menu to pick the profile.
+
+Everything after the profile name goes straight to opencode, untouched.
 
 ocp's own flags, before the profile name:
   --shared      add the profile to the global configuration, with no shadow HOME
@@ -33,29 +42,34 @@ ocp's own flags, before the profile name:
 
 // NewRootCmd assembles the root command and every subcommand.
 //
-// The root uses DisableFlagParsing so that "ocp <profile> --opencode-flag"
-// passes the flags along without cobra trying to interpret them.
+// The root and "open" use DisableFlagParsing so that "ocp open <profile>
+// --opencode-flag" passes the flags along without cobra trying to interpret
+// them.
 func NewRootCmd(env *Env) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "ocp [profile] [opencode args...]",
+		Use:   "ocp <command> [args...]",
 		Short: "OpenCode profile manager",
 		Long:  rootLong,
-		Example: `  ocp                      # pick a profile interactively
-  ocp backend              # open opencode with the backend profile
-  ocp backend --model x    # pass arguments through to opencode
-  ocp list                 # list the profiles`,
+		Example: `  ocp                          # pick a profile interactively
+  ocp open backend             # open opencode with the backend profile
+  ocp open backend --model x   # pass arguments through to opencode
+  ocp list                     # list the profiles`,
 		DisableFlagParsing:    true,
 		DisableFlagsInUseLine: true,
 		SilenceUsage:          true,
 		SilenceErrors:         true,
 		Args:                  cobra.ArbitraryArgs,
 		ValidArgsFunction:     completeRoot,
+		// The suggestion is ours to print, in unknownCommand, so the distance
+		// has to be set here: cobra only fills it in on its own error path.
+		SuggestionsMinimumDistance: 2,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runRoot(cmd, env, args)
 		},
 	}
 
 	cmd.AddCommand(
+		newOpenCmd(env),
 		newActivateCmd(env),
 		newInstallCmd(env),
 		newListCmd(env),
@@ -80,46 +94,243 @@ func NewRootCmd(env *Env) *cobra.Command {
 	return cmd
 }
 
-// completeRoot suggests the profiles in the first position. The subcommands are
-// added by cobra itself. From the second argument on everything is passed to
-// opencode, so we fall back to file completion.
-func completeRoot(_ *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	if len(args) > 0 {
-		return nil, cobra.ShellCompDirectiveDefault
+// completeRoot leaves the first position to cobra, which completes the
+// commands. A profile name is no longer a valid first token, so nothing is
+// added here; profiles complete after "open".
+func completeRoot(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+	return nil, cobra.ShellCompDirectiveNoFileComp
+}
+
+// runRoot handles the invocation that carries no command. A bare "ocp" is
+// "ocp open" with no profile, and anything else in the first position is a
+// mistake worth naming.
+func runRoot(cmd *cobra.Command, env *Env, args []string) error {
+	rest, done, err := parseRootFlags(cmd, args)
+	if err != nil {
+		return err
+	}
+	if done {
+		return nil
+	}
+	if len(rest) > 0 {
+		return unknownCommand(cmd, rest[0])
+	}
+	return runOpen(cmd, env, nil)
+}
+
+// unknownCommand is the whole point of the grammar: the first token names a
+// command, so a token that names none is an error — not a profile.
+func unknownCommand(cmd *cobra.Command, name string) error {
+	msg := fmt.Sprintf("unknown command %q", name)
+	if suggestion := closestCommand(cmd.SuggestionsFor(name), name); suggestion != "" {
+		msg += fmt.Sprintf(" — did you mean %q?", suggestion)
+	}
+	return errors.New(msg + ` — run "ocp --help" to see the commands`)
+}
+
+// closestCommand picks the suggestion with the fewest edits. Cobra returns its
+// candidates in registration order, which is not what a person expects: "shw"
+// has both "new" (two edits) and "show" (one).
+func closestCommand(candidates []string, typed string) string {
+	best := ""
+	bestDistance := 0
+	for _, c := range candidates {
+		if d := editDistance(typed, c); best == "" || d < bestDistance {
+			best, bestDistance = c, d
+		}
+	}
+	return best
+}
+
+// editDistance is the Levenshtein distance between a and b, one row at a time.
+// It ignores case, like the threshold that produced the candidates: command
+// names are ASCII, so counting bytes is enough.
+func editDistance(a, b string) int {
+	a, b = strings.ToLower(a), strings.ToLower(b)
+	prev := make([]int, len(b)+1)
+	cur := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(b)]
+}
+
+func newOpenCmd(env *Env) *cobra.Command {
+	return &cobra.Command{
+		Use:   "open [profile] [opencode args...]",
+		Short: "Open opencode with a profile",
+		Long:  openLong,
+		Example: `  ocp open backend              # open opencode with the backend profile
+  ocp open backend --model x    # pass arguments through to opencode
+  ocp open --shared backend     # no shadow HOME`,
+		DisableFlagParsing:    true,
+		DisableFlagsInUseLine: true,
+		Args:                  cobra.ArbitraryArgs,
+		ValidArgsFunction:     completeOpen,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runOpen(cmd, env, args)
+		},
+	}
+}
+
+// completeOpen suggests profiles while the line carries only ocp's own flags.
+// Once the profile is there, everything after it belongs to opencode, so the
+// shell falls back to its own completion.
+func completeOpen(_ *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	for _, arg := range args {
+		if !strings.HasPrefix(arg, "-") {
+			return nil, cobra.ShellCompDirectiveDefault
+		}
 	}
 	return ProfileNames(toComplete), cobra.ShellCompDirectiveNoFileComp
 }
 
-func runRoot(cmd *cobra.Command, env *Env, args []string) error {
-	// The root has DisableFlagParsing (to pass opencode's flags through
-	// untouched), so ocp's own few flags are handled by hand, before the
-	// profile name.
-	opts := launch.OptionsFromEnv()
-	rename := true
-	for len(args) > 0 {
-		switch args[0] {
-		case "-h", "--help", "help":
-			return cmd.Help()
-		case "-v", "--version":
+// cliFlag is one of ocp's own flags, which the commands that launch opencode
+// parse by hand because DisableFlagParsing hands them the raw arguments and
+// cobra therefore cannot report them.
+type cliFlag struct {
+	names []string
+	// terminal stops the scan: help and version do not take a profile.
+	terminal bool
+	apply    func(cmd *cobra.Command, opts *launch.Options, rename *bool) error
+}
+
+// rootFlags is the one place that knows which flags the root accepts before the
+// command. scripts/check-docs reads the same table to validate what the
+// documentation claims, instead of keeping a second copy that would drift.
+var rootFlags = []cliFlag{
+	{
+		names:    []string{"-h", "--help"},
+		terminal: true,
+		apply:    func(cmd *cobra.Command, _ *launch.Options, _ *bool) error { return cmd.Help() },
+	},
+	{
+		names:    []string{"-v", "--version"},
+		terminal: true,
+		apply: func(cmd *cobra.Command, _ *launch.Options, _ *bool) error {
 			fmt.Fprintf(cmd.OutOrStdout(), "ocp %s\n", cmd.Root().Version)
 			return nil
-		case "--shared", "--shared-home":
+		},
+	},
+}
+
+// launchFlags is the same table for the launch command, where the flags come
+// before the profile name.
+var launchFlags = []cliFlag{
+	{
+		names:    []string{"-h", "--help"},
+		terminal: true,
+		apply:    func(cmd *cobra.Command, _ *launch.Options, _ *bool) error { return cmd.Help() },
+	},
+	{
+		names: []string{"--shared", "--shared-home"},
+		apply: func(_ *cobra.Command, opts *launch.Options, _ *bool) error {
 			opts.Shared = true
-			args = args[1:]
-			continue
-		case "--strict":
+			return nil
+		},
+	},
+	{
+		names: []string{"--strict"},
+		apply: func(_ *cobra.Command, opts *launch.Options, _ *bool) error {
 			opts.Strict = true
-			args = args[1:]
-			continue
-		case "--no-rename":
-			rename = false
+			return nil
+		},
+	},
+	{
+		names: []string{"--no-rename"},
+		apply: func(_ *cobra.Command, _ *launch.Options, rename *bool) error {
+			*rename = false
+			return nil
+		},
+	},
+}
+
+// RootFlags lists every flag name the root accepts before the command.
+func RootFlags() []string { return flagNames(rootFlags) }
+
+// LaunchFlags lists every flag name the launch command accepts before the
+// profile name.
+func LaunchFlags() []string { return flagNames(launchFlags) }
+
+func flagNames(table []cliFlag) []string {
+	var names []string
+	for _, f := range table {
+		names = append(names, f.names...)
+	}
+	return names
+}
+
+func lookupFlag(table []cliFlag, arg string) (cliFlag, bool) {
+	for _, f := range table {
+		if slices.Contains(f.names, arg) {
+			return f, true
+		}
+	}
+	return cliFlag{}, false
+}
+
+func parseRootFlags(cmd *cobra.Command, args []string) (rest []string, done bool, err error) {
+	return scanFlags(cmd, args, rootFlags, nil, nil)
+}
+
+func parseLaunchFlags(cmd *cobra.Command, args []string, opts *launch.Options, rename *bool) (rest []string, done bool, err error) {
+	return scanFlags(cmd, args, launchFlags, opts, rename)
+}
+
+// scanFlags consumes ocp's own flags from the front of args and returns what is
+// left to interpret as the profile and its arguments. done means the flag
+// handled the whole invocation, so the caller stops.
+func scanFlags(cmd *cobra.Command, args []string, table []cliFlag, opts *launch.Options, rename *bool) (rest []string, done bool, err error) {
+	for len(args) > 0 {
+		if f, ok := lookupFlag(table, args[0]); ok {
+			if err := f.apply(cmd, opts, rename); err != nil {
+				return nil, true, err
+			}
+			if f.terminal {
+				return nil, true, nil
+			}
 			args = args[1:]
 			continue
 		}
 		if strings.HasPrefix(args[0], "-") {
-			return fmt.Errorf("unknown flag %q — use \"ocp <profile> %s\" to pass it to opencode", args[0], args[0])
+			return nil, false, unknownFlag(cmd, args[0])
 		}
 		break
+	}
+	return args, false, nil
+}
+
+// unknownFlag explains the two ways a flag can be in the wrong place: ocp's own
+// flags come before the profile name, opencode's after it.
+func unknownFlag(cmd *cobra.Command, flag string) error {
+	if cmd.Name() != "open" {
+		if _, ok := lookupFlag(launchFlags, flag); ok {
+			return fmt.Errorf("unknown flag %q for %q — it belongs to \"ocp open\", before the profile name", flag, cmd.Name())
+		}
+	}
+	return fmt.Errorf("unknown flag %q — opencode's flags go after the profile name, e.g. \"ocp open <profile> %s\"", flag, flag)
+}
+
+func runOpen(cmd *cobra.Command, env *Env, args []string) error {
+	opts := launch.OptionsFromEnv()
+	rename := true
+	args, done, err := parseLaunchFlags(cmd, args, &opts, &rename)
+	if err != nil {
+		return err
+	}
+	if done {
+		return nil
 	}
 
 	opts.WindowTitle = rename

@@ -58,15 +58,25 @@ make docs
 go test -race -shuffle=on -count=2 ./...
 go build -trimpath -buildvcs=false ./...
 go mod tidy
+go run github.com/zricethezav/gitleaks/v8@v8.30.1 detect --redact -v
+go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0 -exclude=G104,G204,G301,G304,G306,G703 -exclude-dir=.worktree -exclude-generated ./...
 ```
 
 CI checks Go modernizers in packages changed by a pull request (and across the
 whole module on pushes to `master`). It additionally checks module consistency,
-runs `staticcheck` and
-`govulncheck`, enforces at least 70% test coverage, builds on Linux and macOS,
-and cross-compiles for `darwin/linux` on `amd64/arm64` (`make release`). The
-release workflow repeats the formatting, vet, build, race and vulnerability
-checks before publishing, so a broken tag cannot ship.
+runs `staticcheck`, `govulncheck`, `zizmor` over the workflows, `gitleaks` over
+the commit history and `gosec` over the Go, enforces at least 70% test coverage,
+builds on Linux and macOS, and cross-compiles for `darwin/linux` on
+`amd64/arm64` (`make release`). The release workflow repeats the formatting,
+vet, build, race and vulnerability checks before publishing, so a broken tag
+cannot ship.
+
+`gosec` excludes the six structural rules that fire on the program's shape
+rather than on a defect — `G104` unhandled errors, `G204` subprocess from a
+variable, `G301`/`G306` file modes, `G304` path from a variable and `G703`
+traversal by concatenation — so it gates on the rest of the catalogue. zizmor
+needs Python and therefore runs in CI only: install it with `pipx` or a venv as
+the job does, and run `zizmor --min-severity=medium .github/workflows`.
 
 The CLI runs one command per process and keeps no shared mutable state between
 invocations, so there is no concurrency surface to test today; that changes the
@@ -86,7 +96,8 @@ change that updates one language and not the other fails.
 ## Pinned tool and action versions
 
 The Go tools CI installs are pinned by version (`staticcheck@2025.1.1`,
-`govulncheck@v1.8.0`, `pinact@v5.0.0`) so an upstream release cannot change
+`govulncheck@v1.8.0`, `pinact@v5.0.0`, `gitleaks@v8.30.1`, `gosec@v2.30.0`) and
+so is the Python one (`zizmor==1.32.0`), so an upstream release cannot change
 the result overnight. GitHub Actions are pinned the same way, to an immutable
 reference: a full-length commit SHA with the release kept next to it as a
 trailing `# vX.Y.Z` comment.
@@ -112,7 +123,7 @@ Required CI checks must be enabled in GitHub branch protection for `master`
 (repository setting; it cannot be expressed in the workflow files). The
 repository should require the Linux and macOS test jobs, `staticcheck`,
 `govulncheck`, module consistency, cross-build, Go modernizer, pinned-action,
-and `linked issue` checks before merging.
+`zizmor`, `secrets`, `gosec`, and `linked issue` checks before merging.
 
 ### Linked issue
 

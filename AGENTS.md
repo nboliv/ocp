@@ -102,7 +102,8 @@ go build -trimpath -buildvcs=false ./...
 go mod tidy
 ```
 
-CI additionally runs `staticcheck`, `govulncheck`, a 70% coverage floor, the
+CI additionally runs `staticcheck`, `govulncheck`, `zizmor` on the workflows,
+`gitleaks` on the history and `gosec` on the Go, a 70% coverage floor, the
 cross-build (`make release`), the pinned-action check
 (`scripts/check-action-pins`), the fuzz targets, and `scripts/e2e-opencode.sh
 assert` against a real OpenCode binary.

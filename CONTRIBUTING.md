@@ -1,7 +1,8 @@
 # Contributing to ocp
 
-Thanks for taking the time. `ocp` is a small Go CLI with no runtime
-dependencies beyond `cobra` and `yaml.v3`, so getting started is quick.
+Thanks for taking the time. `ocp` is a small Go CLI with a short dependency
+list — `cobra`, `huh` and `yaml.v3` directly, plus what they pull in — so
+getting started is quick.
 
 ## Language
 
@@ -15,9 +16,9 @@ be handled.
 
 ## Getting set up
 
-Requires **Go 1.22+**. The module declares `go 1.26.0`, so Go automatically
-selects the Go 1.26 toolchain for module commands. The build uses
-`CGO_ENABLED=0`, so there is no C toolchain to install.
+Requires **Go 1.26.10**. The module declares `go 1.26.10`, so an older local Go
+downloads that toolchain automatically when `GOTOOLCHAIN` is `auto` (the
+default). The build uses `CGO_ENABLED=0`, so there is no C toolchain to install.
 
 ```bash
 git clone https://github.com/nboliv/ocp.git

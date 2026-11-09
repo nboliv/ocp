@@ -846,7 +846,7 @@ deploy
 | `HOME`, `XDG_CONFIG_HOME` | — | Redefinidas **pelo** `ocp` no modo isolado |
 | `XDG_DATA_HOME` | — | Redefinida **pelo** `ocp` só em perfis com [dados isolados](#dados-isolados-uma-conta-por-perfil) |
 | `XDG_STATE_HOME` | — | Redefinida **pelo** `ocp` em perfis V2 para isolar o serviço em segundo plano |
-| `OPENCODE_CONFIG_DIR` | — | Definida **pelo** `ocp` apenas no modo `--shared` |
+| `OPENCODE_CONFIG_DIR` | — | Removida **pelo** `ocp` no modo isolado, inclusive no launcher instalado; definida **pelo** `ocp` apenas no modo `--shared` |
 | `OPENCODE_CLI_CONFIG_CONTENT` | — | Definida **pelo** `ocp` para título da janela V2, salvo se já estiver definida |
 | `OPENCODE_PROFILE` | — | Definida **pelo** `ocp` com o nome do perfil em execução |
 | `OPENCODE_DISABLE_EXTERNAL_SKILLS`, `OPENCODE_DISABLE_PROJECT_CONFIG` | — | Definidas **pelo** `ocp` no modo estrito V1; V2 define apenas a variável de config do projeto |

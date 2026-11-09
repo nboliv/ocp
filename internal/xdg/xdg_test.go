@@ -47,6 +47,23 @@ func TestSetDoesNotMatchPrefixOfOtherKey(t *testing.T) {
 	}
 }
 
+func TestUnsetRemovesEveryOccurrence(t *testing.T) {
+	base := []string{"PATH=/bin", "OPENCODE_CONFIG_DIR=/old", "HOME=/home/x", "OPENCODE_CONFIG_DIR=/again"}
+	got := Unset(base, "OPENCODE_CONFIG_DIR")
+
+	if len(got) != 2 || got[0] != "PATH=/bin" || got[1] != "HOME=/home/x" {
+		t.Errorf("env = %v, want the other entries preserved", got)
+	}
+}
+
+func TestUnsetDoesNotMatchPrefixOfOtherKey(t *testing.T) {
+	base := []string{"OPENCODE_CONFIG_DIR_EXTRA=/x"}
+	got := Unset(base, "OPENCODE_CONFIG_DIR")
+	if len(got) != 1 {
+		t.Errorf("env = %v, want the similarly named key kept", got)
+	}
+}
+
 func TestLookup(t *testing.T) {
 	base := []string{"PATH=/bin", "XDG_DATA_HOME=/data"}
 	if got := Lookup(base, DataHome); got != "/data" {

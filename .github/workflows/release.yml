@@ -30,6 +30,20 @@ jobs:
           go-version: '1.26.x'
           cache: true
 
+      # go.mod is the minimum requirement and setup-go takes the latest patch
+      # of the line above; a move to another minor series must fail here, not
+      # build a release with a toolchain the module does not require.
+      - name: verify the toolchain series matches go.mod
+        run: |
+          go_line=$(awk '$1 == "go" { print $2; exit }' go.mod)
+          case "$go_line" in
+            1.26.*) ;;
+            *)
+              echo "go.mod requires go $go_line; the release builds with 1.26.x" >&2
+              exit 1
+              ;;
+          esac
+
       - name: validate
         run: |
           out=$(gofmt -l .)

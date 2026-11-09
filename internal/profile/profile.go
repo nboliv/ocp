@@ -591,6 +591,10 @@ func copyDir(src, dst string) error {
 			if err != nil {
 				return err
 			}
+			// The walk root is a profile directory the user named, so an
+			// attacker who can race this link in could already write the
+			// profile directly.
+			// #nosec G122 -- the walk root is a directory the user named.
 			return os.Symlink(link, target)
 		case d.Type().IsRegular():
 			info, err := d.Info()

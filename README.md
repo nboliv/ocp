@@ -54,9 +54,14 @@ accounts — work and personal on the same machine — a profile can ask for
 
 ## Installation
 
-Requires **Go 1.22+**. The module declares `go 1.26.0`, so Go automatically
-selects the Go 1.26 toolchain (the build uses `CGO_ENABLED=0`, with no C
-dependencies).
+Requires **Go 1.26.10**, the current patch of the 1.26 line. The module declares
+`go 1.26.10`, so an older local Go downloads that toolchain automatically when
+`GOTOOLCHAIN` is `auto` (the default). The build uses `CGO_ENABLED=0`, with no C
+dependencies.
+
+macOS and Linux are supported, on `amd64` and `arm64`. **Windows is not
+supported**: the launcher, the shadow HOME and the release artifacts are built
+for `darwin` and `linux` only.
 
 ### Via `go install`
 
@@ -66,6 +71,27 @@ go install github.com/nboliv/ocp/cmd/ocp@latest
 
 The binary goes to `$(go env GOPATH)/bin` — make sure that directory is on your
 `PATH`.
+
+### From a release tarball
+
+The [releases page](https://github.com/nboliv/ocp/releases) carries one tarball
+per platform and a `SHA256SUMS` next to them. Pick your `os` and `arch`
+(`darwin`/`linux`, `amd64`/`arm64`), verify the checksum, then install:
+
+```bash
+version=v0.1.0
+asset=ocp-$version-darwin-arm64.tar.gz
+base=https://github.com/nboliv/ocp/releases/download/$version
+
+curl -LO "$base/$asset"
+curl -LO "$base/SHA256SUMS"
+grep "$asset" SHA256SUMS | shasum -a 256 -c -   # sha256sum -c - on Linux
+tar -xzf "$asset"
+install -m 0755 ocp ~/.local/bin/ocp
+```
+
+Each tarball ships the binary, `LICENSE` and `README.md`. Verifying the
+checksum before `tar` matters: the archive is what ends up in your `PATH`.
 
 ### Local build (macOS and Linux)
 
@@ -87,10 +113,6 @@ Check that the destination is on your `PATH`:
 ```bash
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc   # or ~/.bashrc
 ```
-
-> **macOS 26+**: the Go 1.22 linker does not emit `LC_UUID` and `dyld` rejects
-> the resulting binary. That is why `go.mod` pins `toolchain go1.25.13` — Go
-> downloads that version automatically on the first build.
 
 ## Autocomplete
 
@@ -156,6 +178,7 @@ The first token is always a command; a profile name is an argument of `open`.
 | `ocp mv <old> <new>` | Renames a profile, carrying data and agent along |
 | `ocp rm <profile>...` | Deletes whole profiles (`-f` skips the confirmation) |
 | `ocp clear <profile>` | Empties the profile's configuration, keeping the profile |
+| `ocp cleanup` | Deletes shadow HOMEs and isolated data left by removed profiles (`-f` skips the confirmation) |
 | `ocp exec <profile> -- <cmd>` | Runs a command with the profile's shadow HOME ([what for](#skills-installed-with-npx-skills)) |
 | `ocp activate -- <cmd> [args...]` | Runs a command with the effective project profile |
 | `ocp install` | Installs the transparent `opencode` launcher |
@@ -349,6 +372,61 @@ diagnosis: no errors, 1 warning
 
 Only **errors** fail (exit code 1); warnings describe situations that may well
 be intentional.
+
+### `ocp install`
+
+Installs a transparent `opencode` launcher in `~/.local/bin`, so a plain
+`opencode` started in a bound directory runs with that profile:
+
+```console
+$ ocp install
+installed OpenCode launcher:
+  wrapper: /Users/you/.local/bin/opencode
+  real binary: /opt/homebrew/bin/opencode
+  add to PATH: export PATH="$HOME/.local/bin:$PATH"
+```
+
+The launcher **replaces `opencode` for every shell where `~/.local/bin` comes
+before the real binary in `PATH`** — that is the point, and the reason the
+message reminds you to put it there. The real binary is recorded in
+`~/.local/bin/.opencode-real` at install time, because once the wrapper shadows
+it, `PATH` alone cannot find it again; moving the real binary is picked up by
+the next `ocp install`.
+
+An existing ocp wrapper is simply replaced. Any other file at that path is only
+overwritten with `--force`.
+
+One invocation without the launcher:
+
+```bash
+OCP_DISABLE=1 opencode
+```
+
+To uninstall, delete the wrapper and its record — the real binary is untouched:
+
+```bash
+rm ~/.local/bin/opencode ~/.local/bin/.opencode-real
+```
+
+### `ocp cleanup`
+
+Removing a profile deletes its shadow HOME and its isolated data. Directories
+left behind when the store is edited by hand — or when a profile directory is
+deleted outside `ocp` — survive that, credentials, sessions and history among
+them. `ocp cleanup` finds them:
+
+```console
+$ ocp cleanup --dry-run
+the following orphaned directories would be deleted:
+  /Users/you/.config/opencode-profiles/.data/gone  (credentials, sessions and history)
+  /Users/you/.config/opencode-profiles/.homes/gone  (shadow HOME — only symlinks)
+nothing was deleted (--dry-run)
+```
+
+Without `--dry-run` it lists the same targets and asks for confirmation before
+deleting anything; `--force` skips the question. `ocp cleanup --dry-run --json`
+prints the targets as objects carrying `path` and `kind` (`home` or `data`), and
+a store with no orphans prints `nothing to clean`.
 
 ## The structure of a profile
 
@@ -885,9 +963,10 @@ make lint        # gofmt -l + go vet
 make release     # binaries for darwin/linux on amd64/arm64 (dist/)
 ```
 
-The project has no dependencies beyond `cobra` and `yaml.v3`: reading
-frontmatter, listing directories and substituting text are all done in pure Go,
-without shelling out to `grep`, `sed` or `find`.
+The build shells out to nothing: reading frontmatter, listing directories and
+substituting text are all done in pure Go, without `grep`, `sed` or `find`. The
+Go dependency list is short — `cobra`, `huh` and `yaml.v3` directly, plus what
+they pull in (`go.mod` is the full list).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution workflow and
 [SECURITY.md](SECURITY.md) for how to report a vulnerability.
@@ -906,8 +985,12 @@ OpenCode credentials. Two properties are worth knowing:
 
 MIT — see [LICENSE](LICENSE).
 
-The shipped binary links three third-party libraries, all under permissive
-licenses: [cobra](https://github.com/spf13/cobra) (Apache-2.0),
+The shipped binary links third-party modules, all under permissive licenses:
+[cobra](https://github.com/spf13/cobra) (Apache-2.0),
+[huh](https://charm.land/huh) (MIT),
 [pflag](https://github.com/spf13/pflag) (BSD-3-Clause) and
-[yaml.v3](https://gopkg.in/yaml.v3) (MIT and Apache-2.0). Their license texts
-travel with the source in the Go module cache.
+[yaml.v3](https://gopkg.in/yaml.v3) (MIT and Apache-2.0). Their indirect
+modules — the Bubble Tea/Lip Gloss stack `huh` uses (MIT),
+`golang.org/x/sys` and `golang.org/x/sync` (BSD-3-Clause) — are listed in
+`go.mod`, and their license texts travel with the source in the Go module
+cache.

@@ -87,7 +87,8 @@ jobs:
             echo "re-queueing job $job, which never got a runner"
             # A refusal must not turn this check red: the starved job is
             # already red on the pull request, and a second red adds the noise
-            # this workflow exists to remove. Say it instead.
+            # this workflow exists to remove. A warning annotation shows on the
+            # run summary instead, and the next job is still attempted.
             gh api --method POST "repos/$GH_REPO/actions/jobs/$job/rerun" ||
-              echo "GitHub refused to re-queue job $job; a maintainer re-runs it"
+              echo "::warning::GitHub refused to re-queue job $job; a maintainer re-runs it"
           done

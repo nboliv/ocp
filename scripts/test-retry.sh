@@ -53,7 +53,15 @@ done
 
 if [ "$method" = POST ]; then
 	case "$url" in
-	*/actions/jobs/*/rerun) printf '{"id":1}\n' ;;
+	*/actions/jobs/*/rerun)
+		# RETRY_REFUSE=1 makes the API reject the re-queue, as a run whose
+		# attempt cap or permissions refuse the call would.
+		if [ -n "${RETRY_REFUSE:-}" ]; then
+			echo "gh: HTTP 403" >&2
+			exit 1
+		fi
+		printf '{"id":1}\n'
+		;;
 	*)
 		echo "unexpected POST: $url" >&2
 		exit 1
@@ -163,6 +171,28 @@ if ! grep -q 'actions/jobs/14/rerun' "$log"; then
 	echo "FAIL jobs that never got a runner: job 14 was not re-queued" >&2
 	fails=$((fails + 1))
 fi
+
+# A refused re-queue must be visible without turning the check red, and it must
+# not stop the remaining jobs from being attempted.
+: >"$log"
+set +e
+out=$(PATH="$tmp/bin:$PATH" GH_REPO=nboliv/ocp RUN_ID=99 HEAD_REPO=nboliv/ocp \
+	RETRY_FIXTURE=starved RETRY_REFUSE=1 GH_STUB_LOG="$log" bash "$step" 2>&1)
+status=$?
+set -e
+warnings=$(printf '%s\n' "$out" | grep -c '::warning::' || true)
+if [ "$status" -ne 0 ]; then
+	echo "FAIL a refused re-queue: expected exit 0, got $status" >&2
+	printf '%s\n' "$out" >&2
+	fails=$((fails + 1))
+elif [ "$warnings" -ne 2 ]; then
+	echo "FAIL a refused re-queue: expected one warning per job, got $warnings" >&2
+	printf '%s\n' "$out" >&2
+	fails=$((fails + 1))
+else
+	echo "ok   a refused re-queue warns and the loop continues"
+fi
+expect_requeued "a refused re-queue" 2
 
 run_case "a run with a real failure" failed nboliv/ocp "leaving it to a human"
 expect_requeued "a run with a real failure" 0

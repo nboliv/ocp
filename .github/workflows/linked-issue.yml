@@ -44,20 +44,40 @@ jobs:
             exit 0
           fi
 
-          linked=$(gh api graphql -f query='
-            query($owner: String!, $name: String!, $number: Int!) {
+          # `closingIssuesReferences` is an `IssueConnection`: `first` alone reads
+          # one page, so an open issue past the first 50 references would look
+          # like a list of closed ones. Walk the cursor before deciding. `jq`
+          # ships on ubuntu-latest and parses each page once, for both the
+          # matching references and the cursor.
+          query='
+            query($owner: String!, $name: String!, $number: Int!, $after: String) {
               repository(owner: $owner, name: $name) {
                 pullRequest(number: $number) {
-                  closingIssuesReferences(first: 50) {
+                  closingIssuesReferences(first: 50, after: $after) {
+                    pageInfo { hasNextPage endCursor }
                     nodes { number state repository { nameWithOwner } }
                   }
                 }
               }
-            }' \
-            -f owner="${GH_REPO%/*}" -f name="${GH_REPO#*/}" -F number="$PR" \
-            --jq ".data.repository.pullRequest.closingIssuesReferences.nodes[]
-                   | select(.repository.nameWithOwner == \"$GH_REPO\")
-                   | \"\(.number) \(.state)\"")
+            }'
+          refs='.data.repository.pullRequest.closingIssuesReferences'
+
+          linked=""
+          after=""
+          while :; do
+            set -- -f query="$query" \
+              -f owner="${GH_REPO%/*}" -f name="${GH_REPO#*/}" -F number="$PR"
+            [ -z "$after" ] || set -- "$@" -f after="$after"
+            page=$(gh api graphql "$@")
+
+            rows=$(printf '%s' "$page" | jq -r --arg repo "$GH_REPO" \
+              "$refs.nodes[] | select(.repository.nameWithOwner == \$repo) | \"\(.number) \(.state)\"")
+            [ -z "$rows" ] || linked="${linked}${rows}"$'\n'
+
+            page_info=$(printf '%s' "$page" | jq -r "$refs.pageInfo | \"\(.hasNextPage) \(.endCursor)\"")
+            read -r has_next after <<<"$page_info"
+            [ "$has_next" = true ] || break
+          done
 
           open=$(printf '%s\n' "$linked" | awk '$2 == "OPEN" { print $1 }')
           if [ -n "$open" ]; then
@@ -66,7 +86,7 @@ jobs:
           fi
 
           if [ -n "$linked" ]; then
-            printf '%s\n' "$linked" | awk '{ printf "  #%s is %s\n", $1, tolower($2) }'
+            printf '%s\n' "$linked" | awk 'NF { printf "  #%s is %s\n", $1, tolower($2) }'
             echo "::error::the pull request closes only closed issues; reopen the one this work belongs to, or link an open one."
             exit 1
           fi

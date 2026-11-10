@@ -75,8 +75,10 @@ jobs:
             exit 0
           fi
           # Every cancelled job therefore never got a runner: the only case
-          # worth re-queueing. `--paginate` matters because the e2e matrix alone
-          # can exceed one page.
+          # worth re-queueing. `--paginate` is defensive: the API pages jobs at
+          # 30 and today's matrices stay below that, but a run that outgrew a
+          # page must not be read in part, because a truncated listing would
+          # hide an unsuccessful job and re-queue past a real failure.
           never_ran=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" \
             --jq '.jobs[] | select(.conclusion == "cancelled") | .id')
           if [ -z "$never_ran" ]; then

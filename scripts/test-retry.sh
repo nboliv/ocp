@@ -63,6 +63,11 @@ if [ "$method" = POST ]; then
 fi
 
 case "${RETRY_FIXTURE:-starved}" in
+# The API is down: the step must fail rather than report a quiet no-op.
+api-error)
+	echo "gh: HTTP 500" >&2
+	exit 1
+	;;
 # The macOS jobs never got a runner; the Linux ones ran and passed.
 starved)
 	payload='{"jobs":[
@@ -76,6 +81,13 @@ failed)
 	payload='{"jobs":[
 		{"id":21,"conclusion":"failure","steps":[{"name":"go test"}]},
 		{"id":22,"conclusion":"cancelled","steps":[]}]}'
+	;;
+# A job that timed out after it started is a real failure too, whatever
+# conclusion it carries.
+timed-out)
+	payload='{"jobs":[
+		{"id":51,"conclusion":"timed_out","steps":[{"name":"go test"}]},
+		{"id":52,"conclusion":"cancelled","steps":[]}]}'
 	;;
 # Cancelled mid-step: a human pressed the button, the runner did exist.
 all-ran)
@@ -154,6 +166,25 @@ fi
 
 run_case "a run with a real failure" failed nboliv/ocp "leaving it to a human"
 expect_requeued "a run with a real failure" 0
+
+run_case "a run with a timeout" timed-out nboliv/ocp "leaving it to a human"
+expect_requeued "a run with a timeout" 0
+
+# An API error must not read as "nothing to retry": a quiet no-op would leave
+# the starved job cancelled while this check reports success.
+: >"$log"
+set +e
+out=$(PATH="$tmp/bin:$PATH" GH_REPO=nboliv/ocp RUN_ID=99 HEAD_REPO=nboliv/ocp \
+	RETRY_FIXTURE=api-error GH_STUB_LOG="$log" bash "$step" 2>&1)
+status=$?
+set -e
+if [ "$status" -eq 0 ]; then
+	echo "FAIL an API error: expected a non-zero exit, got 0" >&2
+	printf '%s\n' "$out" >&2
+	fails=$((fails + 1))
+else
+	echo "ok   an API error fails the step (exit $status)"
+fi
 
 run_case "cancelled after it started" all-ran nboliv/ocp "ran a step"
 expect_requeued "cancelled after it started" 0

@@ -48,6 +48,13 @@ jobs:
       - name: docs
         run: go run ./scripts/check-docs
 
+      # The pull-request gate is a workflow step, not Go code, so `go test`
+      # never reaches it. This replays the step script against a `gh` stub:
+      # a connection whose open reference sits past the first page must still
+      # pass, which is the regression the cursor loop fixes.
+      - name: linked issue check
+        run: ./scripts/test-linked-issue.sh
+
       - name: go build
         run: go build -trimpath -buildvcs=false ./...
 

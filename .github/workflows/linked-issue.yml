@@ -44,20 +44,40 @@ jobs:
             exit 0
           fi
 
-          linked=$(gh api graphql -f query='
-            query($owner: String!, $name: String!, $number: Int!) {
-              repository(owner: $owner, name: $name) {
-                pullRequest(number: $number) {
-                  closingIssuesReferences(first: 50) {
-                    nodes { number state repository { nameWithOwner } }
+          # The connection is paginated: reading only the first page would fail
+          # a pull request whose open issue sits further down the list.
+          linked=""
+          cursor=""
+          while :; do
+            args=(-f owner="${GH_REPO%/*}" -f name="${GH_REPO#*/}" -F number="$PR")
+            if [ -n "$cursor" ]; then
+              args+=(-f after="$cursor")
+            fi
+            page=$(gh api graphql -f query='
+              query($owner: String!, $name: String!, $number: Int!, $after: String) {
+                repository(owner: $owner, name: $name) {
+                  pullRequest(number: $number) {
+                    closingIssuesReferences(first: 50, after: $after) {
+                      pageInfo { hasNextPage endCursor }
+                      nodes { number state repository { nameWithOwner } }
+                    }
                   }
                 }
-              }
-            }' \
-            -f owner="${GH_REPO%/*}" -f name="${GH_REPO#*/}" -F number="$PR" \
-            --jq ".data.repository.pullRequest.closingIssuesReferences.nodes[]
-                   | select(.repository.nameWithOwner == \"$GH_REPO\")
-                   | \"\(.number) \(.state)\"")
+              }' "${args[@]}" --jq "
+                .data.repository.pullRequest.closingIssuesReferences
+                | \"\(.pageInfo.hasNextPage) \(.pageInfo.endCursor // \"\")\",
+                  (.nodes[] | select(.repository.nameWithOwner == \"$GH_REPO\")
+                   | \"\(.number) \(.state)\")")
+
+            rows=$(printf '%s\n' "$page" | tail -n +2)
+            if [ -n "$rows" ]; then
+              linked="${linked}${rows}"$'\n'
+            fi
+            [ "$(printf '%s\n' "$page" | awk 'NR == 1 { print $1 }')" = "true" ] || break
+            cursor=$(printf '%s\n' "$page" | awk 'NR == 1 { print $2 }')
+            [ -n "$cursor" ] || break
+          done
+          linked="${linked%$'\n'}"
 
           open=$(printf '%s\n' "$linked" | awk '$2 == "OPEN" { print $1 }')
           if [ -n "$open" ]; then

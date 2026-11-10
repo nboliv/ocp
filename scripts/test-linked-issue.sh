@@ -87,6 +87,7 @@ EOF
 chmod +x "$tmp/bin/gh"
 
 fails=0
+last_out=""
 run_case() { # name fixture author want_exit want_text
 	local name=$1 fixture=$2 author=$3 want_exit=$4 want=$5
 	local out status
@@ -96,6 +97,7 @@ run_case() { # name fixture author want_exit want_text
 		LINKED_FIXTURE="$fixture" GH_STUB_LOG="$log" bash "$step" 2>&1)
 	status=$?
 	set -e
+	last_out=$out
 	if [ "$status" -ne "$want_exit" ]; then
 		echo "FAIL $name: expected exit $want_exit, got $status" >&2
 		printf '%s\n' "$out" >&2
@@ -121,6 +123,12 @@ if ! grep -q 'after=c1' "$log"; then
 	fails=$((fails + 1))
 fi
 run_case "closed references only" closed-only User 1 "closes only closed issues"
+rows=$(printf '%s\n' "$last_out" | awk '/^  #/ { n++ } END { print n + 0 }')
+if [ "$rows" -ne 1 ]; then
+	echo "FAIL closed references only: expected one listed reference, got $rows" >&2
+	printf '%s\n' "$last_out" >&2
+	fails=$((fails + 1))
+fi
 run_case "no reference in this repository" none User 1 "no issue is linked"
 run_case "bot author" open-first Bot 0 "no linked issue required"
 if [ -s "$log" ]; then

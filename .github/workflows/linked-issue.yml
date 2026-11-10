@@ -86,7 +86,7 @@ jobs:
           fi
 
           if [ -n "$linked" ]; then
-            printf '%s\n' "$linked" | awk '{ printf "  #%s is %s\n", $1, tolower($2) }'
+            printf '%s\n' "$linked" | awk 'NF { printf "  #%s is %s\n", $1, tolower($2) }'
             echo "::error::the pull request closes only closed issues; reopen the one this work belongs to, or link an open one."
             exit 1
           fi

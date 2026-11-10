@@ -1,0 +1,84 @@
+name: Retry
+
+# GitHub cancels a job that never got a runner after ~15 minutes in the queue,
+# and the macOS arm64 pool is the one that runs dry: "The job was not acquired
+# by Runner of type hosted even after multiple attempts". That cancellation is
+# indistinguishable from a real failure in the checks list, and `timeout-minutes`
+# cannot help — it starts counting only once a runner is assigned. A job that
+# never ran a step is therefore re-queued here; a job that ran and failed is
+# left for a human. Measured on the incidents of 2026-11-03..2026-11-10.
+on:
+  # zizmor: ignore[dangerous-triggers] — nothing from the triggering run is
+  # checked out or executed: the steps only call the Actions API with the run id
+  # and the job ids, both integers from the event payload and the API response.
+  workflow_run:
+    workflows: [CI, E2E]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    name: retry jobs GitHub never placed
+    # Only a failed run, and only the first two attempts: a re-queued job
+    # reports as a new attempt of the same run, so this is the loop guard.
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # Re-queueing a job is a write on the Actions API.
+      actions: write
+    steps:
+      - name: re-queue jobs that never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        run: |
+          set -eu
+          # A run from a fork's pull request is never retried here. This
+          # workflow receives write tokens even when the triggering run came
+          # from a fork, and a fork run whose approval expired is marked failed
+          # with the same zero-step jobs as starvation — so without this guard a
+          # re-queue could put a runner behind a pull request nobody approved.
+          # A maintainer re-runs a fork's failing jobs by hand.
+          if [ "$HEAD_REPO" != "$GH_REPO" ]; then
+            echo "the run came from $HEAD_REPO; a maintainer re-runs it by hand"
+            exit 0
+          fi
+          # Only queue starvation is retried: a run that also has a job which
+          # actually failed gets no help here, because re-queueing its
+          # collateral cancellations would not make it pass.
+          failed=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" \
+            --jq '[.jobs[] | select(.conclusion == "failure")] | length' |
+            awk '{ total += $1 } END { print total + 0 }')
+          if [ "$failed" -gt 0 ]; then
+            echo "the run has $failed failed job(s); leaving it to a human"
+            exit 0
+          fi
+          # A cancelled job that executed a step did get a runner, so the run
+          # was not starved. One such job is enough: the retry applies only when
+          # every cancelled job never started.
+          started=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" \
+            --jq '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) > 0)] | length' |
+            awk '{ total += $1 } END { print total + 0 }')
+          if [ "$started" -gt 0 ]; then
+            echo "$started cancelled job(s) ran a step; leaving the run to a human"
+            exit 0
+          fi
+          # Every cancelled job therefore never got a runner: the only case
+          # worth re-queueing. `--paginate` matters because the e2e matrix alone
+          # can exceed one page.
+          never_ran=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" \
+            --jq '.jobs[] | select(.conclusion == "cancelled") | .id')
+          if [ -z "$never_ran" ]; then
+            echo "no job was cancelled; nothing to retry"
+            exit 0
+          fi
+          for job in $never_ran; do
+            echo "re-queueing job $job, which never got a runner"
+            gh api --method POST "repos/$GH_REPO/actions/jobs/$job/rerun"
+          done

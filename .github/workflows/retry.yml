@@ -20,8 +20,10 @@ permissions: {}
 jobs:
   retry:
     name: retry jobs GitHub never placed
-    # Only a failed run, and only the first two attempts: a re-queued job
+    # Only a failed run, and only its first two attempts: a re-queued job
     # reports as a new attempt of the same run, so this is the loop guard.
+    # Admitting attempts 1 and 2 lets the re-queue create attempts 2 and 3, so
+    # the run gets two automatic attempts and a human takes over at the third.
     # Measured: run 42838323431 reached attempt 3 from a job-level re-run.
     if: >-
       github.event.workflow_run.conclusion == 'failure' &&

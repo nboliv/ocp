@@ -141,8 +141,9 @@ the jobs that do run finish the e2e in under a minute.
 `.github/workflows/retry.yml` re-queues those jobs automatically, twice. It acts
 only on queue starvation: a run with any genuinely failed job, or with a
 cancelled job that executed a step, is left to a human, because re-queueing its
-collateral cancellations would not make it pass. After the second attempt,
-re-run the job by hand. A pull request from a fork is never retried
+collateral cancellations would not make it pass. The retry creates attempts 2
+and 3 and stops there, so re-run the job by hand from attempt 3 on. A pull
+request from a fork is never retried
 automatically — it needed a person's approval to run, so a person re-runs it.
 `scripts/test-retry.sh` replays the rule against canned job listings, so the
 workflow does not need a starved runner to be exercised.

@@ -55,6 +55,11 @@ jobs:
       - name: linked issue check
         run: ./scripts/test-linked-issue.sh
 
+      # Same reason as the replay above: the re-queue rule for a job GitHub
+      # never placed on a runner is a workflow step, not Go code.
+      - name: retry check
+        run: ./scripts/test-retry.sh
+
       - name: go build
         run: go build -trimpath -buildvcs=false ./...
 

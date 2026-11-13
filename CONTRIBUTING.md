@@ -129,6 +129,25 @@ repository should require the Linux and macOS test jobs, `staticcheck`,
 `govulncheck`, module consistency, cross-build, Go modernizer, pinned-action,
 `zizmor`, `secrets`, `gosec`, and `linked issue` checks before merging.
 
+### A job cancelled before it ran
+
+A job can come back `cancelled` without executing a single step. That is not a
+test failure and no timeout can prevent it: GitHub could not place the job on a
+hosted macOS arm64 runner within about 15 minutes and gave up (`The job was not
+acquired by Runner of type hosted even after multiple attempts`). `timeout-minutes`
+plays no part — it only starts counting once a runner is assigned, which is why
+the jobs that do run finish the e2e in under a minute.
+
+`.github/workflows/retry.yml` re-queues those jobs automatically, twice. It acts
+only on queue starvation: a run with any genuinely failed job, or with a
+cancelled job that executed a step, is left to a human, because re-queueing its
+collateral cancellations would not make it pass. The retry creates attempts 2
+and 3 and stops there, so re-run the job by hand from attempt 3 on. A pull
+request from a fork is never retried
+automatically — it needed a person's approval to run, so a person re-runs it.
+`scripts/test-retry.sh` replays the rule against canned job listings, so the
+workflow does not need a starved runner to be exercised.
+
 ### Linked issue
 
 Every human-authored pull request must close an open issue in this repository,

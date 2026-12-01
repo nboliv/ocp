@@ -39,6 +39,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
         run: |
           set -euo pipefail
@@ -50,6 +51,10 @@ jobs:
           # A maintainer re-runs a fork's failing jobs by hand.
           if [ "$HEAD_REPO" != "$GH_REPO" ]; then
             echo "the run came from $HEAD_REPO; a maintainer re-runs it by hand"
+            exit 0
+          fi
+          if [ "${RUN_ATTEMPT:-1}" -ge 3 ]; then
+            echo "attempt $RUN_ATTEMPT reached the retry limit; leaving it to a human"
             exit 0
           fi
           # Only queue starvation is retried: a run that also has a job which
@@ -66,9 +71,12 @@ jobs:
           fi
           # A cancelled job that executed a step did get a runner, so the run
           # was not starved. One such job is enough: the retry applies only when
-          # every cancelled job never started.
+          # every cancelled job never started. Measured on run 42838323431
+          # attempt 1 (job 129906400693) and run 44123283147 (job 134200967535):
+          # a starved job reports runner_id: 0/null and steps: [], whereas an
+          # assigned runner populates executed steps starting with "Set up job".
           started=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" \
-            --jq '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) > 0)] | length' |
+            --jq '[.jobs[] | select(.conclusion == "cancelled" and ([.steps[]? | select(.status != "queued" and .conclusion != "skipped")] | length) > 0)] | length' |
             awk '{ total += $1 } END { print total + 0 }')
           if [ "$started" -gt 0 ]; then
             echo "$started cancelled job(s) ran a step; leaving the run to a human"

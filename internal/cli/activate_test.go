@@ -64,6 +64,23 @@ func TestActivateShellUnsetsAnEmptyConfigDir(t *testing.T) {
 	}
 }
 
+func TestActivateShellUnsetsInheritedStrictVars(t *testing.T) {
+	h, _ := bindDemo(t)
+	for _, v := range profile.StrictEnv {
+		t.Setenv(v.Key, "1")
+	}
+
+	out := h.mustRun("activate", "--shell")
+	for _, v := range profile.StrictEnv {
+		if !strings.Contains(out, "unset "+v.Key+"\n") {
+			t.Errorf("activate --shell = %q, want an unset of %s", out, v.Key)
+		}
+		if strings.Contains(out, "export "+v.Key+"=") {
+			t.Errorf("activate --shell = %q, want no export of %s for a non-strict profile", out, v.Key)
+		}
+	}
+}
+
 // Shared mode is the exception: the profile is a layer on the global config,
 // so the variable is exported and never unset.
 func TestActivateShellExportsTheConfigDirInSharedMode(t *testing.T) {

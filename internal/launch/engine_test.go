@@ -145,6 +145,44 @@ func TestEnvironSharedModeOverridesTheInheritedConfigDir(t *testing.T) {
 	}
 }
 
+func TestEnvironDropsInheritedStrictVars(t *testing.T) {
+	store := profile.NewStore(t.TempDir())
+	dir, err := store.Create("backend")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range profile.StrictEnv {
+		t.Setenv(v.Key, "1")
+	}
+
+	t.Setenv(EnvBin, fakeBinary(t, "1.18.10"))
+	env, err := Environ(store, "backend", dir, t.TempDir(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range profile.StrictEnv {
+		for _, kv := range env {
+			if strings.HasPrefix(kv, v.Key+"=") {
+				t.Errorf("non-strict env still carries %q", kv)
+			}
+		}
+	}
+
+	t.Setenv(EnvBin, fakeBinary(t, "2.0.27"))
+	v2Env, err := Environ(store, "backend", dir, t.TempDir(), Options{Strict: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := xdg.Lookup(v2Env, "OPENCODE_DISABLE_PROJECT_CONFIG"); got != "1" {
+		t.Errorf("OPENCODE_DISABLE_PROJECT_CONFIG = %q, want 1", got)
+	}
+	for _, kv := range v2Env {
+		if strings.HasPrefix(kv, "OPENCODE_DISABLE_EXTERNAL_SKILLS=") {
+			t.Errorf("strict V2 env still carries %q", kv)
+		}
+	}
+}
+
 func storeHasServicePort(t *testing.T, dir string) bool {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(dir, profile.ServiceFile))

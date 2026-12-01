@@ -12,6 +12,7 @@ import (
 
 	"github.com/nboliv/ocp/internal/launch"
 	"github.com/nboliv/ocp/internal/profile"
+	"github.com/nboliv/ocp/internal/xdg"
 )
 
 func newActivateCmd(env *Env) *cobra.Command {
@@ -134,6 +135,11 @@ func writeActivation(w io.Writer, env *Env, asJSON, asShell bool) error {
 	// configuration directory to the profile. Shared mode exports it above.
 	if _, defined := os.LookupEnv(profile.EnvConfigDir); defined && !a.Shared {
 		fmt.Fprintf(w, "unset %s\n", profile.EnvConfigDir)
+	}
+	for _, v := range profile.StrictEnv {
+		if _, defined := os.LookupEnv(v.Key); defined && xdg.Lookup(vars, v.Key) == "" {
+			fmt.Fprintf(w, "unset %s\n", v.Key)
+		}
 	}
 	return nil
 }

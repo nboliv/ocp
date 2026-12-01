@@ -56,6 +56,9 @@ Run what CI runs:
 make lint
 make fix-check
 make docs
+./scripts/test-linked-issue.sh
+./scripts/test-retry.sh
+go run ./scripts/check-action-pins -pinact ""
 go test -race -shuffle=on -count=2 ./...
 go build -trimpath -buildvcs=false ./...
 go mod tidy
@@ -114,14 +117,18 @@ The comment is not decoration: it is the contract with the weekly Dependabot
 pull requests (`.github/dependabot.yml`), which read the version from it and
 move the SHA and the comment together in one review. The `pins` CI job runs
 `scripts/check-action-pins`, which rejects flow-style action declarations
-(`- {uses: ...}`) that pinact cannot inspect, then invokes
+(`- {uses: ...}`) that pinact cannot inspect, enforces SHA pins with `# vX.Y.Z`
+comments, least-privilege `permissions`, `persist-credentials: false` on
+`actions/checkout`, and positive `timeout-minutes` on every job, then invokes
 [`pinact`](https://github.com/suzuki-shunsuke/pinact) with
 `run --check --verify-comment`. A tag or branch reference
 (`actions/checkout@v4`), or a version comment that does not match its SHA,
 fails the build without modifying files. Use block-style `uses:` entries as
-shown above. The job also runs the guard's regression fixtures against the
-pinned pinact binary. Raising a tool or an action pin is a normal, reviewable
-change — never revert to `@latest` or a tag reference.
+shown above. Pass `-pinact ""` locally (or rely on `go test ./...`) to run the
+structural and pin checks offline; the `pins` job additionally runs the online
+regression fixtures against the pinned pinact binary. Raising a tool or an
+action pin is a normal, reviewable change — never revert to `@latest` or a tag
+reference.
 
 Required CI checks must be enabled in GitHub branch protection for `master`
 (repository setting; it cannot be expressed in the workflow files). The

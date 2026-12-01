@@ -79,6 +79,18 @@ if [ "$paginate" -ne 1 ]; then
 	exit 1
 fi
 
+# Fixtures model the Actions jobs API shape measured on run 42838323431
+# attempt 1 (job 129906400693) and run 44123283147 (job 134200967535): a
+# starved job reports status "completed", conclusion "cancelled", runner_id 0
+# (or null), and steps []; an assigned runner populates step objects with
+# status, conclusion, number, started_at, and completed_at.
+setup_step='{"name":"Set up job","status":"completed","conclusion":"success","number":1,"started_at":"2026-11-10T14:51:21Z","completed_at":"2026-11-10T14:51:23Z"}'
+pass_step='{"name":"go test","status":"completed","conclusion":"success","number":2,"started_at":"2026-11-10T14:51:23Z","completed_at":"2026-11-10T14:52:10Z"}'
+fail_step='{"name":"go test","status":"completed","conclusion":"failure","number":2,"started_at":"2026-11-10T14:51:23Z","completed_at":"2026-11-10T14:52:10Z"}'
+cancel_step='{"name":"go test","status":"completed","conclusion":"cancelled","number":2,"started_at":"2026-11-10T14:51:23Z","completed_at":"2026-11-10T14:53:00Z"}'
+queued_step='{"name":"Set up job","status":"queued","conclusion":null,"number":1,"started_at":null,"completed_at":null}'
+skipped_step='{"name":"go test","status":"completed","conclusion":"skipped","number":2,"started_at":"2026-11-10T14:51:23Z","completed_at":"2026-11-10T14:51:23Z"}'
+
 page2=""
 case "${RETRY_FIXTURE:-starved}" in
 # The API is down: the step must fail rather than report a quiet no-op.
@@ -89,76 +101,82 @@ api-error)
 # The macOS jobs never got a runner; the Linux ones ran and passed.
 starved)
 	payload='{"jobs":[
-		{"id":11,"conclusion":"success","steps":[{"name":"go test"}]},
-		{"id":12,"conclusion":"cancelled","steps":[]},
-		{"id":13,"conclusion":"success","steps":[{"name":"go test"}]},
-		{"id":14,"conclusion":"cancelled","steps":[]}]}'
+		{"id":11,"name":"build & test (ubuntu-latest)","status":"completed","conclusion":"success","runner_id":1000001103,"runner_name":"GitHub Actions 1000001103","started_at":"2026-11-10T14:51:21Z","completed_at":"2026-11-10T14:52:10Z","steps":['"$setup_step,$pass_step"']},
+		{"id":12,"name":"build & test (macos-latest)","status":"completed","conclusion":"cancelled","runner_id":0,"runner_name":"","started_at":"2026-11-10T14:51:17Z","completed_at":"2026-11-10T15:06:20Z","steps":[]},
+		{"id":13,"name":"staticcheck","status":"completed","conclusion":"success","runner_id":1000001100,"runner_name":"GitHub Actions 1000001100","started_at":"2026-11-10T14:51:22Z","completed_at":"2026-11-10T14:52:10Z","steps":['"$setup_step,$pass_step"']},
+		{"id":14,"name":"e2e (v2 / macos)","status":"completed","conclusion":"cancelled","runner_id":null,"runner_name":null,"started_at":"2026-11-17T16:13:30Z","completed_at":"2026-11-17T16:28:31Z","steps":[]}]}'
 	;;
 # Starved jobs spread across two API pages: both pages must be re-queued.
 starved-paged)
 	payload='{"jobs":[
-		{"id":11,"conclusion":"success","steps":[{"name":"go test"}]},
-		{"id":12,"conclusion":"cancelled","steps":[]}]}'
+		{"id":11,"status":"completed","conclusion":"success","runner_id":1000001103,"runner_name":"GitHub Actions 1000001103","steps":['"$setup_step,$pass_step"']},
+		{"id":12,"status":"completed","conclusion":"cancelled","runner_id":0,"runner_name":"","steps":[]}]}'
 	page2='{"jobs":[
-		{"id":43,"conclusion":"success","steps":[{"name":"go test"}]},
-		{"id":44,"conclusion":"cancelled","steps":[]}]}'
+		{"id":43,"status":"completed","conclusion":"success","runner_id":1000001100,"runner_name":"GitHub Actions 1000001100","steps":['"$setup_step,$pass_step"']},
+		{"id":44,"status":"completed","conclusion":"cancelled","runner_id":0,"runner_name":"","steps":[]}]}'
+	;;
+# A cancelled job whose listed steps were only queued or skipped never ran a step.
+unexecuted-steps)
+	payload='{"jobs":[
+		{"id":11,"status":"completed","conclusion":"success","runner_id":1000001103,"runner_name":"GitHub Actions 1000001103","steps":['"$setup_step,$pass_step"']},
+		{"id":15,"status":"completed","conclusion":"cancelled","runner_id":0,"runner_name":"","steps":['"$queued_step,$skipped_step"']}]}'
 	;;
 # Skipped and neutral jobs alongside a starved job are still eligible.
 skipped-and-neutral)
 	payload='{"jobs":[
-		{"id":61,"conclusion":"skipped","steps":[]},
-		{"id":62,"conclusion":"neutral","steps":[{"name":"check"}]},
-		{"id":63,"conclusion":"success","steps":[{"name":"go test"}]},
-		{"id":64,"conclusion":"cancelled","steps":[]}]}'
+		{"id":61,"status":"completed","conclusion":"skipped","runner_id":0,"runner_name":"","steps":[]},
+		{"id":62,"status":"completed","conclusion":"neutral","runner_id":1000001103,"runner_name":"GitHub Actions 1000001103","steps":['"$setup_step"']},
+		{"id":63,"status":"completed","conclusion":"success","runner_id":1000001103,"runner_name":"GitHub Actions 1000001103","steps":['"$setup_step,$pass_step"']},
+		{"id":64,"status":"completed","conclusion":"cancelled","runner_id":0,"runner_name":"","steps":[]}]}'
 	;;
 # No cancelled job at all: nothing to retry.
 no-cancelled)
 	payload='{"jobs":[
-		{"id":71,"conclusion":"success","steps":[{"name":"go test"}]},
-		{"id":72,"conclusion":"skipped","steps":[]}]}'
+		{"id":71,"status":"completed","conclusion":"success","runner_id":1000001103,"runner_name":"GitHub Actions 1000001103","steps":['"$setup_step,$pass_step"']},
+		{"id":72,"status":"completed","conclusion":"skipped","runner_id":0,"runner_name":"","steps":[]}]}'
 	;;
 # A real failure: re-queueing the jobs it collateral-cancelled would not help.
 failed)
 	payload='{"jobs":[
-		{"id":21,"conclusion":"failure","steps":[{"name":"go test"}]},
-		{"id":22,"conclusion":"cancelled","steps":[]}]}'
+		{"id":21,"status":"completed","conclusion":"failure","runner_id":1000001103,"runner_name":"GitHub Actions 1000001103","steps":['"$setup_step,$fail_step"']},
+		{"id":22,"status":"completed","conclusion":"cancelled","runner_id":0,"runner_name":"","steps":[]}]}'
 	;;
 # A real failure on the second page must prevent re-queueing page 1's starved job.
 failed-second-page)
 	payload='{"jobs":[
-		{"id":11,"conclusion":"success","steps":[{"name":"go test"}]},
-		{"id":12,"conclusion":"cancelled","steps":[]}]}'
+		{"id":11,"status":"completed","conclusion":"success","runner_id":1000001103,"runner_name":"GitHub Actions 1000001103","steps":['"$setup_step,$pass_step"']},
+		{"id":12,"status":"completed","conclusion":"cancelled","runner_id":0,"runner_name":"","steps":[]}]}'
 	page2='{"jobs":[
-		{"id":21,"conclusion":"failure","steps":[{"name":"go test"}]}]}'
+		{"id":21,"status":"completed","conclusion":"failure","runner_id":1000001103,"runner_name":"GitHub Actions 1000001103","steps":['"$setup_step,$fail_step"']}]}'
 	;;
 # A job that timed out after it started is a real failure too, whatever
 # conclusion it carries.
 timed-out)
 	payload='{"jobs":[
-		{"id":51,"conclusion":"timed_out","steps":[{"name":"go test"}]},
-		{"id":52,"conclusion":"cancelled","steps":[]}]}'
+		{"id":51,"status":"completed","conclusion":"timed_out","runner_id":1000001103,"runner_name":"GitHub Actions 1000001103","steps":['"$setup_step,$cancel_step"']},
+		{"id":52,"status":"completed","conclusion":"cancelled","runner_id":0,"runner_name":"","steps":[]}]}'
 	;;
 # Cancelled mid-step: a human pressed the button, the runner did exist.
 all-ran)
 	payload='{"jobs":[
-		{"id":31,"conclusion":"success","steps":[{"name":"go test"}]},
-		{"id":32,"conclusion":"cancelled","steps":[{"name":"go test"}]}]}'
+		{"id":31,"status":"completed","conclusion":"success","runner_id":1000001103,"runner_name":"GitHub Actions 1000001103","steps":['"$setup_step,$pass_step"']},
+		{"id":32,"status":"completed","conclusion":"cancelled","runner_id":1000001165,"runner_name":"GitHub Actions 1000001165","steps":['"$setup_step,$cancel_step"']}]}'
 	;;
 # One job lost the queue beside one that was cancelled after it started: the
 # retry only applies when every cancelled job never started.
 mixed)
 	payload='{"jobs":[
-		{"id":41,"conclusion":"cancelled","steps":[]},
-		{"id":42,"conclusion":"cancelled","steps":[{"name":"go test"}]},
-		{"id":43,"conclusion":"success","steps":[{"name":"go test"}]}]}'
+		{"id":41,"status":"completed","conclusion":"cancelled","runner_id":0,"runner_name":"","steps":[]},
+		{"id":42,"status":"completed","conclusion":"cancelled","runner_id":1000001165,"runner_name":"GitHub Actions 1000001165","steps":['"$setup_step,$cancel_step"']},
+		{"id":43,"status":"completed","conclusion":"success","runner_id":1000001103,"runner_name":"GitHub Actions 1000001103","steps":['"$setup_step,$pass_step"']}]}'
 	;;
 # A cancelled job on the second page that executed a step must reject the run.
 started-second-page)
 	payload='{"jobs":[
-		{"id":11,"conclusion":"success","steps":[{"name":"go test"}]},
-		{"id":12,"conclusion":"cancelled","steps":[]}]}'
+		{"id":11,"status":"completed","conclusion":"success","runner_id":1000001103,"runner_name":"GitHub Actions 1000001103","steps":['"$setup_step,$pass_step"']},
+		{"id":12,"status":"completed","conclusion":"cancelled","runner_id":0,"runner_name":"","steps":[]}]}'
 	page2='{"jobs":[
-		{"id":42,"conclusion":"cancelled","steps":[{"name":"go test"}]}]}'
+		{"id":42,"status":"completed","conclusion":"cancelled","runner_id":1000001165,"runner_name":"GitHub Actions 1000001165","steps":['"$setup_step,$cancel_step"']}]}'
 	;;
 *)
 	echo "unknown RETRY_FIXTURE: $RETRY_FIXTURE" >&2
@@ -236,6 +254,9 @@ for job_id in 12 44; do
 		fails=$((fails + 1))
 	fi
 done
+
+run_case "cancelled job whose listed steps were only queued or skipped" unexecuted-steps nboliv/ocp "re-queueing job 15"
+expect_requeued "cancelled job whose listed steps were only queued or skipped" 1
 
 run_case "starved job alongside skipped and neutral jobs" skipped-and-neutral nboliv/ocp "re-queueing job 64"
 expect_requeued "starved job alongside skipped and neutral jobs" 1

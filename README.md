@@ -607,6 +607,14 @@ The shadow HOME is rebuilt on every run (new links come in, stale ones go out),
 so it never drifts out of sync with your real home. V2's private service state
 is also stored under that path; deleting it does not touch the real home.
 
+### A model of the contract
+
+The environment `ocp` hands to OpenCode is small enough to state as a contract.
+[`docs/isolation-model.md`](docs/isolation-model.md) describes the TLA+ model
+that quantifies over the launch paths and modes, the invariants TLC checks, the
+deliberate leaks that have to produce a counterexample, and the representative
+cases cross-checked against the binary.
+
 ### Isolated data: one account per profile
 
 Sharing is the default: switching profiles changes the agents, the skills and

@@ -591,6 +591,14 @@ O HOME sombra é remontado a cada execução (links novos entram, obsoletos saem
 então ele nunca fica dessincronizado do seu home real. O estado privado do
 serviço V2 também é guardado ali; apagá-lo não toca no home real.
 
+### Um modelo do contrato
+
+O ambiente que o `ocp` entrega ao OpenCode é pequeno o bastante para ser
+enunciado como contrato. [`docs/isolation-model.md`](docs/isolation-model.md)
+descreve o modelo em TLA+ que quantifica sobre os caminhos de lançamento e os
+modos, as invariantes que o TLC verifica, os vazamentos deliberados que precisam
+produzir um contraexemplo e os casos representativos confrontados com o binário.
+
 ### Dados isolados: uma conta por perfil
 
 O padrão é compartilhar: trocar de perfil muda os agentes, as skills e os

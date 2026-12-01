@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 const workflowHeader = "name: Probe\non: [push]\npermissions:\n  contents: read\njobs:\n  probe:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n"
@@ -28,11 +30,14 @@ func TestCheckStyle(t *testing.T) {
 		{"flow reusable workflow", "jobs: {probe: {uses: owner/repo/.github/workflows/ci.yml@main}}\n", "uses: owner/repo/.github/workflows/ci.yml@main"},
 		{"other flow mappings", "jobs:\n  probe:\n    strategy: {matrix: {os: [ubuntu-latest, macos-latest]}}\n", ""},
 		{"shell text is not an action", workflowHeader + "      - run: |\n          echo '- {uses: actions/checkout@v4}'\n", ""},
-		{"invalid YAML", "jobs: [", "probe.yaml:"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := checkStyle("probe.yaml", []byte(tt.yaml))
+			var doc yaml.Node
+			if err := yaml.Unmarshal([]byte(tt.yaml), &doc); err != nil {
+				t.Fatal(err)
+			}
+			err := checkNode("probe.yaml", &doc, false)
 			if tt.want == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -44,6 +49,11 @@ func TestCheckStyle(t *testing.T) {
 			}
 		})
 	}
+	t.Run("invalid YAML", func(t *testing.T) {
+		if err := checkWorkflow("probe.yaml", []byte("jobs: [")); err == nil || !strings.Contains(err.Error(), "probe.yaml:") {
+			t.Fatalf("got %v, want error containing %q", err, "probe.yaml:")
+		}
+	})
 }
 
 func TestCheckWorkflowInvariants(t *testing.T) {

@@ -96,14 +96,6 @@ func checkWorkflow(path string, data []byte) error {
 	return checkJobs(path, root)
 }
 
-func checkStyle(path string, data []byte) error {
-	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	return checkNode(path, &doc, false)
-}
-
 func checkNode(path string, node *yaml.Node, flow bool) error {
 	flow = flow || node.Style&yaml.FlowStyle != 0
 	if node.Kind == yaml.MappingNode && flow {

@@ -69,6 +69,11 @@ func TestCheckWorkflowInvariants(t *testing.T) {
 			want: nil,
 		},
 		{
+			name: "compliant workflow with YAML merge keys on job and step",
+			yaml: "name: Merge\non: [push]\npermissions: {}\nx-timeout: &timeout\n  timeout-minutes: 5\nx-perm: &perm\n  permissions:\n    contents: read\nx-checkout: &checkout\n  with:\n    persist-credentials: false\njobs:\n  probe:\n    <<: [*timeout, *perm]\n    runs-on: ubuntu-latest\n    steps:\n      - <<: *checkout\n        uses: " + pinnedCheckout + " # v7.0.1\n",
+			want: nil,
+		},
+		{
 			name: "unpinned tag reference",
 			yaml: workflowHeader + "      - uses: actions/checkout@v4 # v4.0.0\n        with:\n          persist-credentials: false\n",
 			want: []string{"probe.yaml:10:", "actions/checkout@v4", "40-character commit SHA", "# vX.Y.Z"},

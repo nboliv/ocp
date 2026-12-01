@@ -279,12 +279,34 @@ func hasPersistCredentialsFalse(stepMap *yaml.Node) bool {
 }
 
 func mappingLookup(m *yaml.Node, key string) (*yaml.Node, *yaml.Node) {
+	m = resolveAlias(m)
 	if m == nil || m.Kind != yaml.MappingNode {
 		return nil, nil
 	}
 	for i := 0; i < len(m.Content); i += 2 {
 		if m.Content[i].Value == key {
 			return m.Content[i], m.Content[i+1]
+		}
+	}
+	for i := 0; i < len(m.Content); i += 2 {
+		if m.Content[i].Value != "<<" {
+			continue
+		}
+		merged := resolveAlias(m.Content[i+1])
+		if merged == nil {
+			continue
+		}
+		switch merged.Kind {
+		case yaml.MappingNode:
+			if k, v := mappingLookup(merged, key); k != nil {
+				return k, v
+			}
+		case yaml.SequenceNode:
+			for _, elem := range merged.Content {
+				if k, v := mappingLookup(elem, key); k != nil {
+					return k, v
+				}
+			}
 		}
 	}
 	return nil, nil

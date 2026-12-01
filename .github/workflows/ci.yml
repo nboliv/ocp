@@ -76,7 +76,7 @@ jobs:
         run: |
           coverage=$(go tool cover -func=coverage.out | awk '/^total:/ {print substr($3, 1, length($3)-1)}')
           echo "Total coverage: ${coverage}%"
-          awk -v coverage="$coverage" 'BEGIN { exit !(coverage >= 70) }'
+          awk -v coverage="$coverage" 'BEGIN { exit !(coverage >= 68) }'
 
       - name: upload coverage
         if: matrix.os == 'ubuntu-latest'

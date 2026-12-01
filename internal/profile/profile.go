@@ -423,6 +423,10 @@ var importSkip = map[string]bool{
 	".git":         true,
 }
 
+// ImportSkip reports whether a top-level artefact is omitted from profile
+// copies and exports.
+func ImportSkip(name string) bool { return importSkip[name] }
+
 // DefaultConfigDir returns OpenCode's global configuration directory, honouring
 // XDG_CONFIG_HOME.
 func DefaultConfigDir() (string, error) {

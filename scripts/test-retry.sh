@@ -33,6 +33,7 @@ printf '%s\n' "$*" >>"$GH_STUB_LOG"
 method=GET
 jq_filter=""
 url=""
+paginate=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--jq)
@@ -43,7 +44,10 @@ while [ $# -gt 0 ]; do
 		method=$2
 		shift 2
 		;;
-	--paginate) shift ;;
+	--paginate)
+		paginate=1
+		shift
+		;;
 	*)
 		url=$1
 		shift
@@ -70,6 +74,12 @@ if [ "$method" = POST ]; then
 	exit 0
 fi
 
+if [ "$paginate" -ne 1 ]; then
+	echo "gh: expected --paginate on GET $url" >&2
+	exit 1
+fi
+
+page2=""
 case "${RETRY_FIXTURE:-starved}" in
 # The API is down: the step must fail rather than report a quiet no-op.
 api-error)
@@ -84,11 +94,42 @@ starved)
 		{"id":13,"conclusion":"success","steps":[{"name":"go test"}]},
 		{"id":14,"conclusion":"cancelled","steps":[]}]}'
 	;;
+# Starved jobs spread across two API pages: both pages must be re-queued.
+starved-paged)
+	payload='{"jobs":[
+		{"id":11,"conclusion":"success","steps":[{"name":"go test"}]},
+		{"id":12,"conclusion":"cancelled","steps":[]}]}'
+	page2='{"jobs":[
+		{"id":43,"conclusion":"success","steps":[{"name":"go test"}]},
+		{"id":44,"conclusion":"cancelled","steps":[]}]}'
+	;;
+# Skipped and neutral jobs alongside a starved job are still eligible.
+skipped-and-neutral)
+	payload='{"jobs":[
+		{"id":61,"conclusion":"skipped","steps":[]},
+		{"id":62,"conclusion":"neutral","steps":[{"name":"check"}]},
+		{"id":63,"conclusion":"success","steps":[{"name":"go test"}]},
+		{"id":64,"conclusion":"cancelled","steps":[]}]}'
+	;;
+# No cancelled job at all: nothing to retry.
+no-cancelled)
+	payload='{"jobs":[
+		{"id":71,"conclusion":"success","steps":[{"name":"go test"}]},
+		{"id":72,"conclusion":"skipped","steps":[]}]}'
+	;;
 # A real failure: re-queueing the jobs it collateral-cancelled would not help.
 failed)
 	payload='{"jobs":[
 		{"id":21,"conclusion":"failure","steps":[{"name":"go test"}]},
 		{"id":22,"conclusion":"cancelled","steps":[]}]}'
+	;;
+# A real failure on the second page must prevent re-queueing page 1's starved job.
+failed-second-page)
+	payload='{"jobs":[
+		{"id":11,"conclusion":"success","steps":[{"name":"go test"}]},
+		{"id":12,"conclusion":"cancelled","steps":[]}]}'
+	page2='{"jobs":[
+		{"id":21,"conclusion":"failure","steps":[{"name":"go test"}]}]}'
 	;;
 # A job that timed out after it started is a real failure too, whatever
 # conclusion it carries.
@@ -111,27 +152,42 @@ mixed)
 		{"id":42,"conclusion":"cancelled","steps":[{"name":"go test"}]},
 		{"id":43,"conclusion":"success","steps":[{"name":"go test"}]}]}'
 	;;
+# A cancelled job on the second page that executed a step must reject the run.
+started-second-page)
+	payload='{"jobs":[
+		{"id":11,"conclusion":"success","steps":[{"name":"go test"}]},
+		{"id":12,"conclusion":"cancelled","steps":[]}]}'
+	page2='{"jobs":[
+		{"id":42,"conclusion":"cancelled","steps":[{"name":"go test"}]}]}'
+	;;
 *)
 	echo "unknown RETRY_FIXTURE: $RETRY_FIXTURE" >&2
 	exit 1
 	;;
 esac
 
-if [ -n "$jq_filter" ]; then
-	printf '%s' "$payload" | jq -r "$jq_filter"
-else
-	printf '%s\n' "$payload"
+emit_page() {
+	if [ -n "$jq_filter" ]; then
+		printf '%s' "$1" | jq -r "$jq_filter"
+	else
+		printf '%s\n' "$1"
+	fi
+}
+
+emit_page "$payload"
+if [ -n "$page2" ]; then
+	emit_page "$page2"
 fi
 EOF
 chmod +x "$tmp/bin/gh"
 
 fails=0
-run_case() { # name fixture head_repo want_text
-	local name=$1 fixture=$2 head_repo=$3 want=$4
+run_case() { # name fixture head_repo want_text [attempt]
+	local name=$1 fixture=$2 head_repo=$3 want=$4 attempt=${5:-1}
 	local out status
 	: >"$log"
 	set +e
-	out=$(PATH="$tmp/bin:$PATH" GH_REPO=nboliv/ocp RUN_ID=99 HEAD_REPO="$head_repo" \
+	out=$(PATH="$tmp/bin:$PATH" GH_REPO=nboliv/ocp RUN_ID=99 RUN_ATTEMPT="$attempt" HEAD_REPO="$head_repo" \
 		RETRY_FIXTURE="$fixture" GH_STUB_LOG="$log" bash "$step" 2>&1)
 	status=$?
 	set -e
@@ -172,6 +228,21 @@ if ! grep -q 'actions/jobs/14/rerun' "$log"; then
 	fails=$((fails + 1))
 fi
 
+run_case "jobs that never got a runner across multiple pages" starved-paged nboliv/ocp "re-queueing job 44"
+expect_requeued "jobs that never got a runner across multiple pages" 2
+for job_id in 12 44; do
+	if ! grep -q "actions/jobs/$job_id/rerun" "$log"; then
+		echo "FAIL jobs across multiple pages: job $job_id was not re-queued" >&2
+		fails=$((fails + 1))
+	fi
+done
+
+run_case "starved job alongside skipped and neutral jobs" skipped-and-neutral nboliv/ocp "re-queueing job 64"
+expect_requeued "starved job alongside skipped and neutral jobs" 1
+
+run_case "no cancelled jobs" no-cancelled nboliv/ocp "no job was cancelled; nothing to retry"
+expect_requeued "no cancelled jobs" 0
+
 # A refused re-queue must be visible without turning the check red, and it must
 # not stop the remaining jobs from being attempted.
 : >"$log"
@@ -196,6 +267,9 @@ expect_requeued "a refused re-queue" 2
 
 run_case "a run with a real failure" failed nboliv/ocp "leaving it to a human"
 expect_requeued "a run with a real failure" 0
+
+run_case "a real failure on the second page" failed-second-page nboliv/ocp "leaving it to a human"
+expect_requeued "a real failure on the second page" 0
 
 run_case "a run with a timeout" timed-out nboliv/ocp "leaving it to a human"
 expect_requeued "a run with a timeout" 0
@@ -222,6 +296,9 @@ expect_requeued "cancelled after it started" 0
 run_case "one starved job beside one that ran" mixed nboliv/ocp "ran a step"
 expect_requeued "one starved job beside one that ran" 0
 
+run_case "a cancelled job on the second page that ran a step" started-second-page nboliv/ocp "ran a step"
+expect_requeued "a cancelled job on the second page that ran a step" 0
+
 run_case "a run from a fork" starved someone/ocp "a maintainer re-runs it by hand"
 expect_requeued "a run from a fork" 0
 if [ -s "$log" ]; then
@@ -229,6 +306,19 @@ if [ -s "$log" ]; then
 	cat "$log" >&2
 	fails=$((fails + 1))
 fi
+
+run_case "second attempt is still eligible" starved nboliv/ocp "re-queueing job 12" 2
+expect_requeued "second attempt is still eligible" 2
+
+for attempt in 3 4; do
+	run_case "exhausted attempt $attempt" starved nboliv/ocp "attempt $attempt reached the retry limit" "$attempt"
+	expect_requeued "exhausted attempt $attempt" 0
+	if [ -s "$log" ]; then
+		echo "FAIL exhausted attempt $attempt: the check queried the API" >&2
+		cat "$log" >&2
+		fails=$((fails + 1))
+	fi
+done
 
 # The guards that GitHub itself evaluates are asserted on the workflow text:
 # nothing local can run a GitHub expression, but a deleted guard or a raised

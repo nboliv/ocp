@@ -39,6 +39,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
         run: |
           set -euo pipefail
@@ -50,6 +51,10 @@ jobs:
           # A maintainer re-runs a fork's failing jobs by hand.
           if [ "$HEAD_REPO" != "$GH_REPO" ]; then
             echo "the run came from $HEAD_REPO; a maintainer re-runs it by hand"
+            exit 0
+          fi
+          if [ "${RUN_ATTEMPT:-1}" -ge 3 ]; then
+            echo "attempt $RUN_ATTEMPT reached the retry limit; leaving it to a human"
             exit 0
           fi
           # Only queue starvation is retried: a run that also has a job which

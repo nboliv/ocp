@@ -131,9 +131,7 @@ func Environ(store *profile.Store, name, profileDir, realHome string, opts Optio
 	// the cwd. That is why it applies in both modes. Clear any inherited
 	// strict-mode variables first so a non-strict profile (or a V2 profile)
 	// does not inherit them from the parent shell.
-	for _, v := range profile.StrictEnv {
-		base = xdg.Unset(base, v.Key)
-	}
+	base = xdg.Unset(base, "OPENCODE_DISABLE_EXTERNAL_SKILLS", "OPENCODE_DISABLE_PROJECT_CONFIG")
 	if opts.StrictFor(store, name) {
 		for _, v := range profile.StrictEnvFor(engine) {
 			base = xdg.Set(base, v.Key, v.Value)

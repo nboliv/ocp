@@ -1,0 +1,293 @@
+{
+  "note": "Representative cases of model/isolation/Isolation.tla, cross-checked against the environment the real binary hands to opencode. Placeholders: $HOME, $PROFILES, $XDG_CONFIG_HOME, $XDG_DATA_HOME, $XDG_STATE_HOME, $STUB. null means the variable is absent. Keep the axes in sync with Isolation.tla.",
+  "cases": [
+    {
+      "name": "open-isolated-v1-drops-inherited-config",
+      "path": "open",
+      "effectiveMode": "isolated",
+      "engine": "v1",
+      "dataIso": false,
+      "strict": false,
+      "inheritedConfigDir": "global",
+      "profile": "backend",
+      "markers": [],
+      "args": ["open", "backend"],
+      "env": { "OPENCODE_CONFIG_DIR": "/global/opencode" },
+      "expect": {
+        "HOME": "$PROFILES/.homes/backend",
+        "XDG_CONFIG_HOME": "$PROFILES/.homes/backend/.config",
+        "OPENCODE_CONFIG_DIR": null,
+        "XDG_DATA_HOME": "$XDG_DATA_HOME",
+        "XDG_STATE_HOME": "$XDG_STATE_HOME",
+        "OPENCODE_PROFILE": "backend",
+        "OPENCODE_DISABLE_EXTERNAL_SKILLS": null,
+        "OPENCODE_DISABLE_PROJECT_CONFIG": null
+      }
+    },
+    {
+      "name": "open-shared-v1-adds-the-profile",
+      "path": "open",
+      "effectiveMode": "shared",
+      "engine": "v1",
+      "dataIso": false,
+      "strict": false,
+      "inheritedConfigDir": "global",
+      "profile": "backend",
+      "markers": [],
+      "args": ["open", "--shared", "backend"],
+      "env": { "OPENCODE_CONFIG_DIR": "/global/opencode" },
+      "expect": {
+        "HOME": "$HOME",
+        "XDG_CONFIG_HOME": "$XDG_CONFIG_HOME",
+        "OPENCODE_CONFIG_DIR": "$PROFILES/backend",
+        "XDG_DATA_HOME": "$XDG_DATA_HOME",
+        "XDG_STATE_HOME": "$XDG_STATE_HOME",
+        "OPENCODE_PROFILE": "backend"
+      }
+    },
+    {
+      "name": "open-isolated-v2-private-service-state",
+      "path": "open",
+      "effectiveMode": "isolated",
+      "engine": "v2",
+      "dataIso": false,
+      "strict": false,
+      "inheritedConfigDir": "global",
+      "profile": "v2p",
+      "markers": ["v2"],
+      "args": ["open", "v2p"],
+      "env": { "OPENCODE_CONFIG_DIR": "/global/opencode" },
+      "expect": {
+        "HOME": "$PROFILES/.homes/v2p",
+        "XDG_CONFIG_HOME": "$PROFILES/.homes/v2p/.config",
+        "OPENCODE_CONFIG_DIR": null,
+        "XDG_DATA_HOME": "$XDG_DATA_HOME",
+        "XDG_STATE_HOME": "$PROFILES/.homes/v2p/.ocp-state",
+        "OPENCODE_PROFILE": "v2p"
+      }
+    },
+    {
+      "name": "open-shared-v2-still-owns-its-service-state",
+      "path": "open",
+      "effectiveMode": "shared",
+      "engine": "v2",
+      "dataIso": false,
+      "strict": false,
+      "inheritedConfigDir": "global",
+      "profile": "v2p",
+      "markers": ["v2"],
+      "args": ["open", "--shared", "v2p"],
+      "env": { "OPENCODE_CONFIG_DIR": "/global/opencode" },
+      "expect": {
+        "HOME": "$HOME",
+        "XDG_CONFIG_HOME": "$XDG_CONFIG_HOME",
+        "OPENCODE_CONFIG_DIR": "$PROFILES/v2p",
+        "XDG_DATA_HOME": "$XDG_DATA_HOME",
+        "XDG_STATE_HOME": "$PROFILES/.homes/v2p/.ocp-state",
+        "OPENCODE_PROFILE": "v2p"
+      }
+    },
+    {
+      "name": "exec-ignores-shared-and-stays-isolated",
+      "path": "exec",
+      "effectiveMode": "isolated",
+      "engine": "v1",
+      "dataIso": false,
+      "strict": false,
+      "inheritedConfigDir": "global",
+      "profile": "backend",
+      "markers": [],
+      "args": ["exec", "backend", "--", "$STUB"],
+      "env": {
+        "OPENCODE_CONFIG_DIR": "/global/opencode",
+        "OCP_SHARED_HOME": "1"
+      },
+      "expect": {
+        "HOME": "$PROFILES/.homes/backend",
+        "XDG_CONFIG_HOME": "$PROFILES/.homes/backend/.config",
+        "OPENCODE_CONFIG_DIR": null,
+        "XDG_DATA_HOME": "$XDG_DATA_HOME",
+        "XDG_STATE_HOME": "$XDG_STATE_HOME",
+        "OPENCODE_PROFILE": "backend"
+      }
+    },
+    {
+      "name": "activate-shell-isolated-drops-inherited-config",
+      "path": "activate",
+      "effectiveMode": "isolated",
+      "engine": "v1",
+      "dataIso": false,
+      "strict": false,
+      "inheritedConfigDir": "global",
+      "profile": "backend",
+      "markers": [],
+      "args": ["activate", "--shell"],
+      "env": { "OPENCODE_CONFIG_DIR": "/global/opencode" },
+      "expect": {
+        "HOME": "$PROFILES/.homes/backend",
+        "XDG_CONFIG_HOME": "$PROFILES/.homes/backend/.config",
+        "OPENCODE_CONFIG_DIR": null,
+        "XDG_DATA_HOME": "$XDG_DATA_HOME",
+        "XDG_STATE_HOME": "$XDG_STATE_HOME",
+        "OPENCODE_PROFILE": "backend"
+      }
+    },
+    {
+      "name": "activate-shell-shared-keeps-global-config",
+      "path": "activate",
+      "effectiveMode": "shared",
+      "engine": "v1",
+      "dataIso": false,
+      "strict": false,
+      "inheritedConfigDir": "global",
+      "profile": "backend",
+      "markers": [],
+      "args": ["activate", "--shell"],
+      "env": {
+        "OPENCODE_CONFIG_DIR": "/global/opencode",
+        "OCP_SHARED_HOME": "1"
+      },
+      "expect": {
+        "HOME": "$HOME",
+        "XDG_CONFIG_HOME": "$XDG_CONFIG_HOME",
+        "OPENCODE_CONFIG_DIR": "$PROFILES/backend",
+        "XDG_DATA_HOME": "$XDG_DATA_HOME",
+        "XDG_STATE_HOME": "$XDG_STATE_HOME",
+        "OPENCODE_PROFILE": "backend"
+      }
+    },
+    {
+      "name": "launcher-isolated-drops-inherited-config",
+      "path": "launcher",
+      "effectiveMode": "isolated",
+      "engine": "v1",
+      "dataIso": false,
+      "strict": false,
+      "inheritedConfigDir": "global",
+      "profile": "backend",
+      "markers": [],
+      "args": [],
+      "env": { "OPENCODE_CONFIG_DIR": "/global/opencode" },
+      "expect": {
+        "HOME": "$PROFILES/.homes/backend",
+        "XDG_CONFIG_HOME": "$PROFILES/.homes/backend/.config",
+        "OPENCODE_CONFIG_DIR": null,
+        "XDG_DATA_HOME": "$XDG_DATA_HOME",
+        "XDG_STATE_HOME": "$XDG_STATE_HOME",
+        "OPENCODE_PROFILE": "backend"
+      }
+    },
+    {
+      "name": "launcher-shared-keeps-global-config",
+      "path": "launcher",
+      "effectiveMode": "shared",
+      "engine": "v1",
+      "dataIso": false,
+      "strict": false,
+      "inheritedConfigDir": "global",
+      "profile": "backend",
+      "markers": [],
+      "args": [],
+      "env": {
+        "OPENCODE_CONFIG_DIR": "/global/opencode",
+        "OCP_SHARED_HOME": "1"
+      },
+      "expect": {
+        "HOME": "$HOME",
+        "XDG_CONFIG_HOME": "$XDG_CONFIG_HOME",
+        "OPENCODE_CONFIG_DIR": "$PROFILES/backend",
+        "XDG_DATA_HOME": "$XDG_DATA_HOME",
+        "XDG_STATE_HOME": "$XDG_STATE_HOME",
+        "OPENCODE_PROFILE": "backend"
+      }
+    },
+    {
+      "name": "open-isolated-strict-v1-adds-both-suppressions",
+      "path": "open",
+      "effectiveMode": "isolated",
+      "engine": "v1",
+      "dataIso": false,
+      "strict": true,
+      "inheritedConfigDir": "unset",
+      "profile": "strictp",
+      "markers": ["strict"],
+      "args": ["open", "strictp"],
+      "env": {},
+      "expect": {
+        "HOME": "$PROFILES/.homes/strictp",
+        "XDG_CONFIG_HOME": "$PROFILES/.homes/strictp/.config",
+        "OPENCODE_CONFIG_DIR": null,
+        "XDG_DATA_HOME": "$XDG_DATA_HOME",
+        "XDG_STATE_HOME": "$XDG_STATE_HOME",
+        "OPENCODE_PROFILE": "strictp",
+        "OPENCODE_DISABLE_EXTERNAL_SKILLS": "1",
+        "OPENCODE_DISABLE_PROJECT_CONFIG": "1"
+      }
+    },
+    {
+      "name": "open-isolated-strict-v2-adds-project-suppression-only",
+      "path": "open",
+      "effectiveMode": "isolated",
+      "engine": "v2",
+      "dataIso": false,
+      "strict": true,
+      "inheritedConfigDir": "unset",
+      "profile": "v2strict",
+      "markers": ["v2", "strict"],
+      "args": ["open", "v2strict"],
+      "env": {},
+      "expect": {
+        "HOME": "$PROFILES/.homes/v2strict",
+        "XDG_CONFIG_HOME": "$PROFILES/.homes/v2strict/.config",
+        "OPENCODE_CONFIG_DIR": null,
+        "XDG_DATA_HOME": "$XDG_DATA_HOME",
+        "XDG_STATE_HOME": "$PROFILES/.homes/v2strict/.ocp-state",
+        "OPENCODE_PROFILE": "v2strict",
+        "OPENCODE_DISABLE_EXTERNAL_SKILLS": null,
+        "OPENCODE_DISABLE_PROJECT_CONFIG": "1"
+      }
+    },
+    {
+      "name": "open-isolated-data-overrides-inherited-data-home",
+      "path": "open",
+      "effectiveMode": "isolated",
+      "engine": "v1",
+      "dataIso": true,
+      "strict": false,
+      "inheritedConfigDir": "unset",
+      "profile": "datap",
+      "markers": ["data"],
+      "args": ["open", "datap"],
+      "env": {},
+      "expect": {
+        "HOME": "$PROFILES/.homes/datap",
+        "XDG_CONFIG_HOME": "$PROFILES/.homes/datap/.config",
+        "OPENCODE_CONFIG_DIR": null,
+        "XDG_DATA_HOME": "$PROFILES/.data/datap",
+        "XDG_STATE_HOME": "$XDG_STATE_HOME",
+        "OPENCODE_PROFILE": "datap"
+      }
+    },
+    {
+      "name": "open-shared-data-is-still-private",
+      "path": "open",
+      "effectiveMode": "shared",
+      "engine": "v1",
+      "dataIso": true,
+      "strict": false,
+      "inheritedConfigDir": "unset",
+      "profile": "datap",
+      "markers": ["data"],
+      "args": ["open", "--shared", "datap"],
+      "env": {},
+      "expect": {
+        "HOME": "$HOME",
+        "XDG_CONFIG_HOME": "$XDG_CONFIG_HOME",
+        "OPENCODE_CONFIG_DIR": "$PROFILES/datap",
+        "XDG_DATA_HOME": "$PROFILES/.data/datap",
+        "XDG_STATE_HOME": "$XDG_STATE_HOME",
+        "OPENCODE_PROFILE": "datap"
+      }
+    }
+  ]
+}

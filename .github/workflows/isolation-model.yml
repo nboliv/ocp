@@ -10,6 +10,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A superseded push has nothing to add: the newer run re-checks the model.
+concurrency:
+  group: isolation-model-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

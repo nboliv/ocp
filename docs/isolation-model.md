@@ -33,7 +33,8 @@ The inputs are the axes the model quantifies over:
 - **engine** — V1 or V2;
 - **data isolation** — whether the profile carries `.ocp-data`;
 - **strict mode** — whether `.ocp-strict`, `--strict` or `$OCP_STRICT` asked for
-  it;
+  it, plus whatever strict-mode variables the parent shell exported (an
+  inherited value never reaches a profile that did not ask for strict mode);
 - **inherited `OPENCODE_CONFIG_DIR`** — whatever the parent shell left there.
 
 `exec` is always isolated: it has no `--shared` flag, passes no launch options,

@@ -288,6 +288,32 @@
         "XDG_STATE_HOME": "$XDG_STATE_HOME",
         "OPENCODE_PROFILE": "datap"
       }
+    },
+    {
+      "name": "open-isolated-clears-inherited-strict-vars",
+      "path": "open",
+      "effectiveMode": "isolated",
+      "engine": "v1",
+      "dataIso": false,
+      "strict": false,
+      "inheritedConfigDir": "unset",
+      "profile": "backend",
+      "markers": [],
+      "args": ["open", "backend"],
+      "env": {
+        "OPENCODE_DISABLE_EXTERNAL_SKILLS": "1",
+        "OPENCODE_DISABLE_PROJECT_CONFIG": "1"
+      },
+      "expect": {
+        "HOME": "$PROFILES/.homes/backend",
+        "XDG_CONFIG_HOME": "$PROFILES/.homes/backend/.config",
+        "OPENCODE_CONFIG_DIR": null,
+        "XDG_DATA_HOME": "$XDG_DATA_HOME",
+        "XDG_STATE_HOME": "$XDG_STATE_HOME",
+        "OPENCODE_PROFILE": "backend",
+        "OPENCODE_DISABLE_EXTERNAL_SKILLS": null,
+        "OPENCODE_DISABLE_PROJECT_CONFIG": null
+      }
     }
   ]
 }

@@ -30,6 +30,11 @@ Bools == {FALSE, TRUE}
 \* cares that it does not survive an isolated launch.
 Inherited == {"unset", "global"}
 
+\* What the parent shell left in the strict-mode variables: nothing, or both.
+\* ocp clears them before deciding, so an inherited value never reaches a
+\* profile that did not ask for strict mode.
+InheritedStrict == {"none", "both"}
+
 ASSUME Leak \in {"none", "config", "state"}
 
 \* exec has no --shared flag and passes launch.Options{}: it is always
@@ -55,9 +60,9 @@ NilEnv ==
       stateHome  |-> "unset",
       strictVars |-> {} ]
 
-VARIABLES pc, path, mode, engine, dataIso, strict, inherited, env, out
+VARIABLES pc, path, mode, engine, dataIso, strict, inherited, inheritedStrict, env, out
 
-vars == <<pc, path, mode, engine, dataIso, strict, inherited, env, out>>
+vars == <<pc, path, mode, engine, dataIso, strict, inherited, inheritedStrict, env, out>>
 
 em == EffectiveMode(path, mode)
 
@@ -69,23 +74,27 @@ Init ==
     /\ dataIso \in Bools
     /\ strict \in Bools
     /\ inherited \in Inherited
+    /\ inheritedStrict \in InheritedStrict
     /\ env = NilEnv
     /\ out = NilEnv
 
-\* Step 1: the parent's environment arrives, OPENCODE_CONFIG_DIR included.
+\* Step 1: the parent's environment arrives, OPENCODE_CONFIG_DIR and the
+\* strict-mode variables included.
 Base ==
     /\ pc = "base"
     /\ env' = [env EXCEPT
-                !.configDir = IF inherited = "global" THEN "external" ELSE "absent"]
+                !.configDir = IF inherited = "global" THEN "external" ELSE "absent",
+                !.strictVars = IF inheritedStrict = "both"
+                               THEN {"project", "external"} ELSE {}]
     /\ pc' = "strict"
-    /\ UNCHANGED <<path, mode, engine, dataIso, strict, inherited, out>>
+    /\ UNCHANGED <<path, mode, engine, dataIso, strict, inherited, inheritedStrict, out>>
 
 \* Step 2: strict mode replaces whatever the parent left in those variables.
 StrictStep ==
     /\ pc = "strict"
     /\ env' = [env EXCEPT !.strictVars = StrictVars(engine, strict)]
     /\ pc' = "isolation"
-    /\ UNCHANGED <<path, mode, engine, dataIso, strict, inherited, out>>
+    /\ UNCHANGED <<path, mode, engine, dataIso, strict, inherited, inheritedStrict, out>>
 
 \* Step 3: the isolated/shared branch. Isolated builds the shadow HOME and
 \* drops OPENCODE_CONFIG_DIR, because inside the sandbox the profile already is
@@ -103,7 +112,7 @@ IsolationStep ==
                 !.dataHome = IF dataIso THEN "profile" ELSE "real",
                 !.stateHome = "real"]
     /\ pc' = "service"
-    /\ UNCHANGED <<path, mode, engine, dataIso, strict, inherited, out>>
+    /\ UNCHANGED <<path, mode, engine, dataIso, strict, inherited, inheritedStrict, out>>
 
 \* Step 4: V2 gets a private service-state root, so it cannot attach to the
 \* machine-wide server. V1 keeps the inherited state root.
@@ -115,7 +124,7 @@ ServiceStep ==
               ELSE env
     /\ out' = env'
     /\ pc' = "done"
-    /\ UNCHANGED <<path, mode, engine, dataIso, strict, inherited>>
+    /\ UNCHANGED <<path, mode, engine, dataIso, strict, inherited, inheritedStrict>>
 
 \* The launch is over; the process hands this environment to opencode. The
 \* explicit stutter keeps TLC's deadlock detection meaningful for the pipeline

@@ -147,6 +147,7 @@ func TestIsolationModelTable(t *testing.T) {
 		axes["strict"][boolKey(c.Strict)] = true
 		axes["inheritedConfigDir"][c.InheritedConfigDir] = true
 		checkIsolationCaseContract(t, c)
+		checkInheritedConfigLabel(t, c)
 	}
 	for name, want := range map[string][]string{
 		"effectiveMode":      {"isolated", "shared"},
@@ -210,6 +211,26 @@ func checkIsolationCaseContract(t *testing.T, c isolationCase) {
 		if !sameExpectation(expected, got) {
 			t.Errorf("%s: %s = %v, the contract says %v", c.Name, name, describeExpectation(got), describeExpectation(expected))
 		}
+	}
+}
+
+// checkInheritedConfigLabel keeps the axis honest: the case must actually
+// inject the value its label claims, or the table would count an axis it never
+// exercises.
+func checkInheritedConfigLabel(t *testing.T, c isolationCase) {
+	t.Helper()
+	value, injected := c.Env["OPENCODE_CONFIG_DIR"]
+	switch c.InheritedConfigDir {
+	case "global":
+		if !injected || value == "" {
+			t.Errorf("%s: inheritedConfigDir = global but the case injects no OPENCODE_CONFIG_DIR", c.Name)
+		}
+	case "unset":
+		if injected {
+			t.Errorf("%s: inheritedConfigDir = unset but the case injects %q", c.Name, value)
+		}
+	default:
+		t.Errorf("%s: unknown inheritedConfigDir %q", c.Name, c.InheritedConfigDir)
 	}
 }
 
@@ -390,9 +411,24 @@ func applyActivationOutput(env map[string]string, out string) {
 	}
 }
 
+// isolationTrackedKeys is every variable the cross-check compares. A key the
+// table omits is an assertion that the variable is unset, so a strict-mode or
+// config-dir leak on any launch path fails here instead of being skipped.
+var isolationTrackedKeys = []string{
+	"HOME",
+	"XDG_CONFIG_HOME",
+	"OPENCODE_CONFIG_DIR",
+	"XDG_DATA_HOME",
+	"XDG_STATE_HOME",
+	"OPENCODE_PROFILE",
+	"OPENCODE_DISABLE_EXTERNAL_SKILLS",
+	"OPENCODE_DISABLE_PROJECT_CONFIG",
+}
+
 func assertIsolationEnv(t *testing.T, h *subHarness, c isolationCase, got map[string]string) {
 	t.Helper()
-	for key, want := range c.Expect {
+	for _, key := range isolationTrackedKeys {
+		want := c.Expect[key]
 		value, present := got[key]
 		if want == nil {
 			if present {

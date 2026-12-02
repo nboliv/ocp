@@ -7,8 +7,9 @@
 #
 # The clean run proves the invariants hold for every modeled combination. The
 # leak runs are the self-check: a constant relaxes the model the way the
-# regression did, and TLC has to find the counterexample — a clean run on a
-# model that cannot fail would prove nothing.
+# regression did, and TLC has to name the expected invariant and print the
+# behavior that reaches it — a clean run on a model that cannot fail would
+# prove nothing.
 #
 # It downloads nothing but the pinned TLC jar and verifies its checksum. CI
 # (.github/workflows/isolation-model.yml) calls this script; the job is
@@ -70,11 +71,36 @@ command -v java >/dev/null 2>&1 || {
 	exit 1
 }
 
-# run_tlc <config> <pass|fail> — runs TLC and returns 0 only when the outcome
-# matches. The runtime line and the trace reach the step summary.
+# fail_run <config> <output> <reason> — reports an unexpected TLC outcome,
+# including the trace, to stderr and to the step summary.
+fail_run() {
+	cfg=$1
+	output=$2
+	reason=$3
+	printf '%s: %s\n' "$cfg" "$reason" >&2
+	if grep -q '^Error' "$output"; then
+		sed -n '/^Error/,$p' "$output" | sed -n '1,60p' >&2
+	else
+		sed -n '1,40p' "$output" >&2
+	fi
+	{
+		printf '#### %s failed: %s\n\n```\n' "$cfg" "$reason"
+		if grep -q '^Error' "$output"; then
+			sed -n '/^Error/,$p' "$output" | sed -n '1,60p'
+		else
+			sed -n '1,40p' "$output"
+		fi
+		printf '```\n\n'
+	} >>"$summary"
+	rm -f "$output"
+}
+
+# run_tlc <config> <pass|fail> <invariant> — runs TLC and returns 0 only when
+# the outcome matches. The runtime line and every trace reach the step summary.
 run_tlc() {
 	cfg=$1
 	want=$2
+	invariant=$3
 	output=$model/$cfg.out
 	set +e
 	java -XX:+UseParallelGC -jar "$jar" -nowarning -config "$model/$cfg" \
@@ -92,22 +118,18 @@ run_tlc() {
 	case "$want:$code" in
 	pass:0)
 		if ! grep -q 'Model checking completed. No error has been found.' "$output"; then
-			printf '%s: exit 0 but no completion line\n' "$cfg" >&2
-			sed -n '1,40p' "$output" >&2
-			rm -f "$output"
+			fail_run "$cfg" "$output" "exit 0 but no completion line"
 			return 1
 		fi
 		printf 'model: %s passed (%s)\n' "$cfg" "${runtime:-unknown runtime}"
 		rm -f "$output"
 		;;
 	fail:*)
-		if ! grep -q 'is violated' "$output" || ! grep -q 'The behavior up to this point is:' "$output"; then
-			printf '%s: expected a violated invariant and a trace\n' "$cfg" >&2
-			sed -n '1,40p' "$output" >&2
-			rm -f "$output"
+		violated="Error: Invariant $invariant is violated."
+		if ! grep -qxF "$violated" "$output" || ! grep -q 'The behavior up to this point is:' "$output"; then
+			fail_run "$cfg" "$output" "expected '$violated' and a trace"
 			return 1
 		fi
-		violated=$(grep -m 1 'is violated' "$output")
 		printf 'model: %s produced the expected counterexample (%s)\n' "$cfg" "$violated"
 		printf 'counterexample from %s:\n' "$cfg"
 		sed -n '/Error: The behavior up to this point is:/,$p' "$output" | sed -n '1,60p'
@@ -119,9 +141,11 @@ run_tlc() {
 		rm -f "$output"
 		;;
 	pass:*)
-		printf '%s: expected no violation, TLC exited %d\n' "$cfg" "$code" >&2
-		sed -n '/Error/,$p' "$output" | sed -n '1,40p' >&2
-		rm -f "$output"
+		fail_run "$cfg" "$output" "expected no violation, TLC exited $code"
+		return 1
+		;;
+	*)
+		fail_run "$cfg" "$output" "unexpected exit $code"
 		return 1
 		;;
 	esac
@@ -130,9 +154,9 @@ run_tlc() {
 # The clean model first: a counterexample in a leak config means nothing when
 # the shipped model itself is red.
 if [ "$mode" = all ] || [ "$mode" = clean ]; then
-	run_tlc MCClean.cfg pass
+	run_tlc MCClean.cfg pass none
 fi
 if [ "$mode" = all ] || [ "$mode" = leak ]; then
-	run_tlc MCLeakConfig.cfg fail
-	run_tlc MCLeakState.cfg fail
+	run_tlc MCLeakConfig.cfg fail IsolatedDropsInheritedConfigDir
+	run_tlc MCLeakState.cfg fail IsolatedInScope
 fi

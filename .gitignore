@@ -7,6 +7,9 @@
 *.prof
 coverage.*
 
+# TLC's scratch state directory, created next to the model on every run
+/model/isolation/states/
+
 # Go
 vendor/
 

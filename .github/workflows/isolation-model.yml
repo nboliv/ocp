@@ -37,6 +37,15 @@ jobs:
       - name: check java
         run: java -version
 
+      # The script keeps tla2tools.jar under ~/.cache/ocp; an ephemeral runner
+      # would download it every time. The key is the pinned version, and the
+      # script still verifies the checksum on every run.
+      - name: cache tla2tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ocp/tla2tools-*.jar
+          key: tla2tools-1.7.4
+
       # The script pins and checksums tla2tools.jar, runs the clean model, and
       # then requires both deliberate leaks to fail with a counterexample trace.
       # Runtime and traces go to $GITHUB_STEP_SUMMARY.

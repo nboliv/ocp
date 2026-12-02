@@ -49,6 +49,12 @@ jar=${TLA2TOOLS_JAR:-}
 if [ -z "$jar" ]; then
 	cache=${TLA2TOOLS_CACHE:-${XDG_CACHE_HOME:-"$HOME/.cache"}/ocp}
 	jar=$cache/tla2tools-$TLA2TOOLS_VERSION.jar
+	# CI restores the jar from a cache, where a truncated entry would otherwise
+	# fail every run without a way out; a bad cached file is fetched again.
+	if [ -f "$jar" ] && [ "$(checksum "$jar")" != "$TLA2TOOLS_SHA256" ]; then
+		printf 'cached %s does not match the pinned checksum, re-downloading\n' "$jar" >&2
+		rm -f "$jar"
+	fi
 	if [ ! -f "$jar" ]; then
 		mkdir -p "$cache"
 		printf 'downloading %s\n' "$TLA2TOOLS_URL"

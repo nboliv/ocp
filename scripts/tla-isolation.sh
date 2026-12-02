@@ -53,6 +53,12 @@ if [ -z "$jar" ]; then
 		mkdir -p "$cache"
 		printf 'downloading %s\n' "$TLA2TOOLS_URL"
 		curl -fsSL -o "$jar.tmp" "$TLA2TOOLS_URL"
+		got=$(checksum "$jar.tmp")
+		if [ "$got" != "$TLA2TOOLS_SHA256" ]; then
+			rm -f "$jar.tmp"
+			printf 'tla2tools.jar checksum mismatch: %s (want %s)\n' "$got" "$TLA2TOOLS_SHA256" >&2
+			exit 1
+		fi
 		mv "$jar.tmp" "$jar"
 	fi
 fi

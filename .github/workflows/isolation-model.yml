@@ -1,0 +1,61 @@
+name: Isolation model
+
+# Evaluation of the TLA+/TLC model for the isolation contract (model/isolation).
+#
+# Non-blocking on purpose: the model is on trial for runtime and usefulness, so
+# a counterexample is reported in the job summary and the pull request is not
+# held. This workflow is not a required check, and nothing here changes the
+# checks that are.
+on:
+  pull_request:
+  workflow_dispatch:
+
+# A superseded push has nothing to add: the newer run re-checks the model.
+concurrency:
+  group: isolation-model-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  model:
+    name: TLC isolation model (non-blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: check java
+        run: java -version
+
+      # The script keeps tla2tools.jar under ~/.cache/ocp; an ephemeral runner
+      # would download it every time. The key is the pinned version, and the
+      # script still verifies the checksum on every run.
+      - name: cache tla2tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ocp/tla2tools-*.jar
+          key: tla2tools-1.7.4
+
+      # The script pins and checksums tla2tools.jar, runs the clean model, and
+      # then requires both deliberate leaks to fail with a counterexample trace.
+      # Runtime and traces go to $GITHUB_STEP_SUMMARY.
+      - name: TLC model
+        run: ./scripts/tla-isolation.sh
+
+      # The model is the specification; this is the evidence that the binary
+      # still behaves the way the representative cases say. `always()` keeps
+      # this running when the model is red, which is when the comparison
+      # matters most.
+      - name: cross-check the model against the binary
+        if: always()
+        run: go test ./internal/cli -run 'TestIsolationModel' -count=1 -v

@@ -39,6 +39,9 @@ jobs:
         run: ./scripts/tla-isolation.sh
 
       # The model is the specification; this is the evidence that the binary
-      # still behaves the way the representative cases say.
+      # still behaves the way the representative cases say. `always()` keeps
+      # this running when the model is red, which is when the comparison
+      # matters most.
       - name: cross-check the model against the binary
+        if: always()
         run: go test ./internal/cli -run 'TestIsolationModel' -count=1 -v

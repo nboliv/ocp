@@ -102,7 +102,7 @@ func check(root string, docs []string) ([]finding, error) {
 }
 
 // citationPattern matches a backticked `path:line` or `path:line-line`. It is
-// the shape docs/arquitetura.pt-BR.md uses to point at the code it describes.
+// the shape the architecture notes use to point at the code they describe.
 var citationPattern = regexp.MustCompile("`([^`\\s]+):(\\d+)(?:-(\\d+))?`")
 
 // checkCitations verifies that every citation resolves. A bare file name such

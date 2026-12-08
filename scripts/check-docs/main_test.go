@@ -298,6 +298,16 @@ func TestLinkMissingFile(t *testing.T) {
 	wantOne(t, findingsFor(t, root, "README.md"), "README.md:1:", "docs/gone.md", "no such file")
 }
 
+// The default macOS filesystem folds case, so a link that only differs in case
+// passes locally and 404s on the case-sensitive Linux CI.
+func TestLinkCaseMismatch(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md":         "See [isolation](docs/Isolation.md).\n",
+		"docs/isolation.md": "# Isolation\n",
+	})
+	wantOne(t, findingsFor(t, root, "README.md"), "docs/Isolation.md", "no such file")
+}
+
 func TestLinkMissingHeading(t *testing.T) {
 	root := tree(t, map[string]string{
 		"README.md":         "See [isolation](docs/isolation.md#the-gap).\n",

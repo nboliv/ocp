@@ -176,7 +176,7 @@ func checkLinks(root, doc string, data []byte, c *anchorCache) []finding {
 			} else {
 				path = filepath.ToSlash(filepath.Clean(filepath.Join(dir, path)))
 			}
-			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(path))); err != nil {
+			if !exists(root, path) {
 				findings = append(findings, finding{doc, i + 1, target + ": no such file"})
 				continue
 			}
@@ -194,6 +194,35 @@ func checkLinks(root, doc string, data []byte, c *anchorCache) []finding {
 		}
 	}
 	return findings
+}
+
+// exists reports whether path exists under root with exactly the case written.
+// os.Stat folds case on macOS and Windows, so a link to "docs/Isolation.md"
+// would pass here and 404 on the case-sensitive Linux CI; comparing the names a
+// directory actually lists is exact on every filesystem.
+func exists(root, path string) bool {
+	dir := root
+	for name := range strings.SplitSeq(path, "/") {
+		if name == "" || name == "." {
+			continue
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return false
+		}
+		found := false
+		for _, entry := range entries {
+			if entry.Name() == name {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+		dir = filepath.Join(dir, name)
+	}
+	return true
 }
 
 // repoLink reports whether the destination names a file in this repository.

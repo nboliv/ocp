@@ -386,3 +386,22 @@ func TestLinkRelativeToTheLinkingFile(t *testing.T) {
 		t.Errorf("findings = %v, want none", got)
 	}
 }
+
+// CommonMark closes a fence only with the same character it opened with, so a
+// ``` block "closed" by ~~~ is still open: what follows is not a link claim.
+func TestFenceMismatchedMarkers(t *testing.T) {
+	doc := "```\n[gone](docs/gone.md)\n~~~\n[also-gone](docs/gone2.md)\n```\n"
+	root := tree(t, map[string]string{"README.md": doc})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+// The closing fence has to be at least as long as the opener.
+func TestFenceShorterCloser(t *testing.T) {
+	doc := "````\n```\n[gone](docs/gone.md)\n````\n"
+	root := tree(t, map[string]string{"README.md": doc})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}

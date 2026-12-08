@@ -180,13 +180,9 @@ func checkLinks(root, doc string, data []byte, c *anchorCache) []finding {
 	}
 	var findings []finding
 	dir := filepath.Dir(doc)
-	fenced := false
+	var f fenced
 	for i, line := range strings.Split(string(data), "\n") {
-		if fence(line) {
-			fenced = !fenced
-			continue
-		}
-		if fenced {
+		if f.step(line) {
 			continue
 		}
 		for _, target := range linkTargets(line) {
@@ -261,9 +257,43 @@ func repoLink(target string) bool {
 	return true
 }
 
-func fence(line string) bool {
+// fenced tracks a CommonMark fenced block: it opens on three or more backticks
+// or tildes and closes only on the same character, repeated at least as many
+// times as the opener and with nothing else on the line. A ``` block closed
+// with ~~~ stays fenced instead of flipping the state.
+type fenced struct {
+	char byte
+	run  int
+}
+
+// step feeds one line to the state and reports whether the line belongs to a
+// fenced block, opener and closer included.
+func (f *fenced) step(line string) bool {
 	trimmed := strings.TrimSpace(line)
-	return strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")
+	char, run := fenceRun(trimmed)
+	if f.run == 0 {
+		if run < 3 {
+			return false
+		}
+		f.char, f.run = char, run
+		return true
+	}
+	if char == f.char && run >= f.run && run == len(trimmed) {
+		f.char, f.run = 0, 0
+	}
+	return true
+}
+
+// fenceRun returns the fence character a line starts with and how many of it.
+func fenceRun(s string) (byte, int) {
+	if s == "" || (s[0] != '`' && s[0] != '~') {
+		return 0, 0
+	}
+	n := 0
+	for n < len(s) && s[n] == s[0] {
+		n++
+	}
+	return s[0], n
 }
 
 // anchorCache reads each linked Markdown file once and keeps the set of
@@ -295,13 +325,9 @@ func (c *anchorCache) produces(root, path, anchor string) (bool, error) {
 // and a miss only means the anchor is reported, never silently accepted.
 func headings(data []byte) map[string]bool {
 	set := map[string]bool{}
-	fenced := false
+	var f fenced
 	for line := range strings.SplitSeq(string(data), "\n") {
-		if fence(line) {
-			fenced = !fenced
-			continue
-		}
-		if fenced {
+		if f.step(line) {
 			continue
 		}
 		text, ok := heading(strings.TrimSpace(line))

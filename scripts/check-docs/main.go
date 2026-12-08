@@ -1,7 +1,8 @@
 // check-docs fails when the repository's Markdown points at something that is
-// no longer there: a `path:line` citation whose file or line does not exist,
-// scaffold output that `ocp new` stopped producing, or a command or flag the
-// CLI stopped accepting.
+// no longer there: a `path:line` citation whose file or line does not exist, a
+// relative link to a file or heading that was moved or renamed, scaffold output
+// that `ocp new` stopped producing, or a command or flag the CLI stopped
+// accepting.
 //
 // The Markdown is enumerated with `git ls-files`, so the walk follows
 // .gitignore instead of a hand-kept skip list that would drift from it.
@@ -17,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/spf13/cobra"
 
@@ -83,6 +85,7 @@ func check(root string, docs []string) ([]finding, error) {
 	defer scaffolds.close()
 
 	lines := newLineCache()
+	anchors := newAnchorCache()
 	surface := cliSurface()
 	var findings []finding
 	for _, doc := range docs {
@@ -91,6 +94,7 @@ func check(root string, docs []string) ([]finding, error) {
 			return nil, err
 		}
 		findings = append(findings, checkCitations(root, doc, data, lines)...)
+		findings = append(findings, checkLinks(root, doc, data, anchors)...)
 		findings = append(findings, checkScaffold(doc, data, scaffolds)...)
 		findings = append(findings, checkCommands(doc, data, surface)...)
 	}
@@ -98,7 +102,7 @@ func check(root string, docs []string) ([]finding, error) {
 }
 
 // citationPattern matches a backticked `path:line` or `path:line-line`. It is
-// the shape docs/arquitetura.pt-BR.md uses to point at the code it describes.
+// the shape the architecture notes use to point at the code they describe.
 var citationPattern = regexp.MustCompile("`([^`\\s]+):(\\d+)(?:-(\\d+))?`")
 
 // checkCitations verifies that every citation resolves. A bare file name such
@@ -137,6 +141,241 @@ func checkCitations(root, doc string, data []byte, lines *lineCache) []finding {
 		}
 	}
 	return findings
+}
+
+// linkPattern matches an inline Markdown link's destination, with or without
+// the image marker: either an angle-bracketed target (which may hold spaces) or
+// a bare one, followed by an optional title.
+var linkPattern = regexp.MustCompile(`\]\(\s*(?:<([^>]*)>|([^()\s]+))(?:\s+"[^"]*")?\s*\)`)
+
+// refPattern matches a reference definition, `[label]: target`, which is how a
+// destination defined once is linked many times.
+var refPattern = regexp.MustCompile(`^\s*\[[^\]]+\]:\s*<?([^>\s]+)>?`)
+
+// linkTargets returns the destinations a line claims: every inline link plus a
+// reference definition. Raw HTML anchors are not Markdown links and a bare
+// destination holding spaces or parentheses is not either; no page here uses
+// those forms.
+func linkTargets(line string) []string {
+	var targets []string
+	for _, match := range linkPattern.FindAllStringSubmatch(line, -1) {
+		if match[1] != "" {
+			targets = append(targets, match[1])
+			continue
+		}
+		targets = append(targets, match[2])
+	}
+	if match := refPattern.FindStringSubmatch(line); match != nil {
+		targets = append(targets, match[1])
+	}
+	return targets
+}
+
+// checkLinks holds every relative link to the tree it lives in. A `#anchor`
+// that no heading produces is the failure mode of a split: the file moves,
+// the heading moves, and the link keeps pointing at the old README.
+func checkLinks(root, doc string, data []byte, c *anchorCache) []finding {
+	if !strings.HasSuffix(doc, ".md") {
+		return nil
+	}
+	var findings []finding
+	dir := filepath.Dir(doc)
+	var f fenced
+	for i, line := range strings.Split(string(data), "\n") {
+		if f.step(line) {
+			continue
+		}
+		for _, target := range linkTargets(line) {
+			if !repoLink(target) {
+				continue
+			}
+			path, anchor, hasAnchor := strings.Cut(target, "#")
+			if path == "" {
+				path = doc
+			} else {
+				path = filepath.ToSlash(filepath.Clean(filepath.Join(dir, path)))
+			}
+			if !exists(root, path) {
+				findings = append(findings, finding{doc, i + 1, target + ": no such file"})
+				continue
+			}
+			if !hasAnchor || anchor == "" || !strings.HasSuffix(path, ".md") {
+				continue
+			}
+			ok, err := c.produces(root, path, anchor)
+			if err != nil {
+				findings = append(findings, finding{doc, i + 1, target + ": " + err.Error()})
+				continue
+			}
+			if !ok {
+				findings = append(findings, finding{doc, i + 1, target + ": no such heading"})
+			}
+		}
+	}
+	return findings
+}
+
+// exists reports whether path exists under root with exactly the case written.
+// os.Stat folds case on macOS and Windows, so a link to "docs/Isolation.md"
+// would pass here and 404 on the case-sensitive Linux CI; comparing the names a
+// directory actually lists is exact on every filesystem.
+func exists(root, path string) bool {
+	dir := root
+	for name := range strings.SplitSeq(path, "/") {
+		if name == "" || name == "." {
+			continue
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return false
+		}
+		found := false
+		for _, entry := range entries {
+			if entry.Name() == name {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+		dir = filepath.Join(dir, name)
+	}
+	return true
+}
+
+// repoLink reports whether the destination names a file in this repository.
+// Absolute URLs, mailto links and site-absolute paths are somebody else's to
+// break.
+func repoLink(target string) bool {
+	if target == "" || strings.HasPrefix(target, "/") || strings.HasPrefix(target, "<") {
+		return false
+	}
+	if i := strings.Index(target, ":"); i >= 0 && !strings.Contains(target[:i], "/") {
+		return false
+	}
+	return true
+}
+
+// fenced tracks a CommonMark fenced block: it opens on three or more backticks
+// or tildes and closes only on the same character, repeated at least as many
+// times as the opener and with nothing else on the line. A ``` block closed
+// with ~~~ stays fenced instead of flipping the state.
+type fenced struct {
+	char byte
+	run  int
+}
+
+// step feeds one line to the state and reports whether the line belongs to a
+// fenced block, opener and closer included.
+func (f *fenced) step(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	char, run := fenceRun(trimmed)
+	if f.run == 0 {
+		if run < 3 {
+			return false
+		}
+		f.char, f.run = char, run
+		return true
+	}
+	if char == f.char && run >= f.run && run == len(trimmed) {
+		f.char, f.run = 0, 0
+	}
+	return true
+}
+
+// fenceRun returns the fence character a line starts with and how many of it.
+func fenceRun(s string) (byte, int) {
+	if s == "" || (s[0] != '`' && s[0] != '~') {
+		return 0, 0
+	}
+	n := 0
+	for n < len(s) && s[n] == s[0] {
+		n++
+	}
+	return s[0], n
+}
+
+// anchorCache reads each linked Markdown file once and keeps the set of
+// headings it produces.
+type anchorCache struct {
+	anchors map[string]map[string]bool
+}
+
+func newAnchorCache() *anchorCache {
+	return &anchorCache{anchors: map[string]map[string]bool{}}
+}
+
+func (c *anchorCache) produces(root, path, anchor string) (bool, error) {
+	set, ok := c.anchors[path]
+	if !ok {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+		if err != nil {
+			return false, fmt.Errorf("%s: %w", path, err)
+		}
+		set = headings(data)
+		c.anchors[path] = set
+	}
+	return set[anchor], nil
+}
+
+// headings collects the anchors GitHub generates for a file, skipping fenced
+// blocks so an illustrative `# comment` in a code sample is not a heading.
+// Repeated headings are not de-duplicated (`-1`): no document here repeats one,
+// and a miss only means the anchor is reported, never silently accepted.
+func headings(data []byte) map[string]bool {
+	set := map[string]bool{}
+	var f fenced
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if f.step(line) {
+			continue
+		}
+		text, ok := heading(strings.TrimSpace(line))
+		if ok {
+			set[slug(text)] = true
+		}
+	}
+	return set
+}
+
+// heading returns the text of an ATX heading, `#` through `######`, without the
+// optional closing `#` run that GitHub does not read as text.
+func heading(line string) (string, bool) {
+	i := 0
+	for i < len(line) && line[i] == '#' {
+		i++
+	}
+	if i == 0 || i > 6 || i >= len(line) || line[i] != ' ' {
+		return "", false
+	}
+	text := strings.TrimSpace(line[i:])
+	if closing := strings.TrimRight(text, "#"); len(closing) < len(text) {
+		// A closing run is only a closing run when nothing but spaces precedes
+		// it: `## Foo ##` closes, `## Foo#` keeps the hash as text.
+		if closing == "" || strings.HasSuffix(closing, " ") {
+			text = strings.TrimSpace(closing)
+		}
+	}
+	return text, true
+}
+
+// inlineLink matches a Markdown link; GitHub keeps the text and drops the URL
+// when it slugs a heading.
+var inlineLink = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
+
+// slug follows GitHub: lower case, letters and digits kept (accents included),
+// spaces turned into dashes, everything else dropped.
+func slug(text string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(inlineLink.ReplaceAllString(text, "$1")) {
+		switch {
+		case unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_':
+			b.WriteRune(r)
+		case unicode.IsSpace(r):
+			b.WriteRune('-')
+		}
+	}
+	return b.String()
 }
 
 // surface is the command tree the binary actually exposes, read from the same

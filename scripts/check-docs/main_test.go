@@ -292,3 +292,128 @@ func TestCitationBareNameAtRoot(t *testing.T) {
 	})
 	wantOne(t, findingsFor(t, root, "README.md"), "Makefile:999", "2 lines")
 }
+
+func TestLinkMissingFile(t *testing.T) {
+	root := tree(t, map[string]string{"README.md": "See [the split](docs/gone.md).\n"})
+	wantOne(t, findingsFor(t, root, "README.md"), "README.md:1:", "docs/gone.md", "no such file")
+}
+
+// The default macOS filesystem folds case, so a link that only differs in case
+// passes locally and 404s on the case-sensitive Linux CI.
+func TestLinkCaseMismatch(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md":         "See [isolation](docs/Isolation.md).\n",
+		"docs/isolation.md": "# Isolation\n",
+	})
+	wantOne(t, findingsFor(t, root, "README.md"), "docs/Isolation.md", "no such file")
+}
+
+func TestLinkMissingHeading(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md":         "See [isolation](docs/isolation.md#the-gap).\n",
+		"docs/isolation.md": "# How the isolation works\n\n## The shadow HOME\n",
+	})
+	wantOne(t, findingsFor(t, root, "README.md"), "docs/isolation.md#the-gap", "no such heading")
+}
+
+// The anchor is what a split breaks: the heading moves with the section, but
+// the link keeps naming the old page.
+func TestLinkHeadingResolves(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md": "See [home](docs/isolation.md#the-shadow-home), " +
+			"[strict](#strict-mode-closing-the-gap) and [pt](README.pt-BR.md#o-problema).\n" +
+			"\n## Strict mode: closing the gap\n",
+		"docs/isolation.md": "# Isolation\n\n## The shadow HOME\n\n```\n# not a heading\n```\n",
+		"README.pt-BR.md":   "# ocp\n\n## O problema\n",
+	})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+// Accents and backticks are part of the heading text but not of the anchor.
+func TestLinkHeadingSlug(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md":         "[strict](docs/isolation.md#strict-mode-fechando-a-brecha)\n",
+		"docs/isolation.md": "# Isolamento\n\n## Strict mode: fechando a brecha\n\n## `ocp mv`\n",
+	})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+// A heading that carries a link keeps the link's text in its anchor, and a
+// closing `#` run is not text: GitHub says #foo-bar and #foo here.
+func TestLinkHeadingLinkTextAndClosingHashes(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md": "[a](#foo-bar) [b](#foo)\n\n" +
+			"## Foo [bar](https://example.com/bar)\n\n## Foo ##\n",
+	})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+// External links, site-absolute paths and anything inside a fenced block are
+// not claims about this tree.
+func TestLinkIgnoresWhatItCannotCheck(t *testing.T) {
+	doc := "[site](https://opencode.ai/docs) [mail](mailto:x@y.z) [abs](/issues)\n\n" +
+		"```\n[example](docs/not-there.md)\n```\n"
+	root := tree(t, map[string]string{"README.md": doc})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+// A reference definition is a link the pages use; it has to resolve too.
+func TestLinkReferenceDefinition(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md": "[isolation][iso] and [env][env]\n\n" +
+			"[iso]: docs/isolation.md\n[env]: docs/gone.md\n",
+		"docs/isolation.md": "# Isolation\n",
+	})
+	wantOne(t, findingsFor(t, root, "README.md"), "README.md:4:", "docs/gone.md", "no such file")
+}
+
+// An angle-bracketed destination may hold spaces, and it is still a claim.
+func TestLinkDestinationWithSpaces(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md":        "[plan](<docs/the plan.md>)\n",
+		"docs/the plan.md": "# The plan\n",
+	})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+// A page inside docs/ links back up and sideways; both resolve from its own
+// directory.
+func TestLinkRelativeToTheLinkingFile(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md":           "# ocp\n",
+		"docs/isolation.md":   "[back](../README.md) [env](environment.md#variables)\n",
+		"docs/environment.md": "# Environment\n\n## Variables\n",
+	})
+	if got := findingsFor(t, root, "docs/isolation.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+// CommonMark closes a fence only with the same character it opened with, so a
+// ``` block "closed" by ~~~ is still open: what follows is not a link claim.
+func TestFenceMismatchedMarkers(t *testing.T) {
+	doc := "```\n[gone](docs/gone.md)\n~~~\n[also-gone](docs/gone2.md)\n```\n"
+	root := tree(t, map[string]string{"README.md": doc})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+// The closing fence has to be at least as long as the opener.
+func TestFenceShorterCloser(t *testing.T) {
+	doc := "````\n```\n[gone](docs/gone.md)\n````\n"
+	root := tree(t, map[string]string{"README.md": doc})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}

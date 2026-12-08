@@ -32,8 +32,10 @@ Closes #  <!-- the {n} from the branch {type}/issue-{n}; must be an open issue i
 ## Checklist
 
 - [ ] Tests cover the change
-- [ ] User-visible behaviour is reflected in `README.md` (and `README.pt-BR.md`,
-      or noted below if you would like help with it)
+- [ ] User-visible behaviour is reflected in `README.md` or `docs/` (and
+      `README.pt-BR.md`, or noted below if you would like help with it)
+- [ ] `make docs` passes (citations, scaffolds, documented commands and relative
+      links still resolve)
 - [ ] `CHANGELOG.md` updated under `Unreleased` if the change is user-visible
 
 ## If this touches isolation

@@ -342,6 +342,18 @@ func TestLinkHeadingSlug(t *testing.T) {
 	}
 }
 
+// A heading that carries a link keeps the link's text in its anchor, and a
+// closing `#` run is not text: GitHub says #foo-bar and #foo here.
+func TestLinkHeadingLinkTextAndClosingHashes(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md": "[a](#foo-bar) [b](#foo)\n\n" +
+			"## Foo [bar](https://example.com/bar)\n\n## Foo ##\n",
+	})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
 // External links, site-absolute paths and anything inside a fenced block are
 // not claims about this tree.
 func TestLinkIgnoresWhatItCannotCheck(t *testing.T) {

@@ -338,7 +338,8 @@ func headings(data []byte) map[string]bool {
 	return set
 }
 
-// heading returns the text of an ATX heading, `#` through `######`.
+// heading returns the text of an ATX heading, `#` through `######`, without the
+// optional closing `#` run that GitHub does not read as text.
 func heading(line string) (string, bool) {
 	i := 0
 	for i < len(line) && line[i] == '#' {
@@ -347,14 +348,26 @@ func heading(line string) (string, bool) {
 	if i == 0 || i > 6 || i >= len(line) || line[i] != ' ' {
 		return "", false
 	}
-	return strings.TrimSpace(line[i:]), true
+	text := strings.TrimSpace(line[i:])
+	if closing := strings.TrimRight(text, "#"); len(closing) < len(text) {
+		// A closing run is only a closing run when nothing but spaces precedes
+		// it: `## Foo ##` closes, `## Foo#` keeps the hash as text.
+		if closing == "" || strings.HasSuffix(closing, " ") {
+			text = strings.TrimSpace(closing)
+		}
+	}
+	return text, true
 }
+
+// inlineLink matches a Markdown link; GitHub keeps the text and drops the URL
+// when it slugs a heading.
+var inlineLink = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
 
 // slug follows GitHub: lower case, letters and digits kept (accents included),
 // spaces turned into dashes, everything else dropped.
 func slug(text string) string {
 	var b strings.Builder
-	for _, r := range strings.ToLower(text) {
+	for _, r := range strings.ToLower(inlineLink.ReplaceAllString(text, "$1")) {
 		switch {
 		case unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_':
 			b.WriteRune(r)

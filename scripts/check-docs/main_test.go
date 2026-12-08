@@ -353,6 +353,27 @@ func TestLinkIgnoresWhatItCannotCheck(t *testing.T) {
 	}
 }
 
+// A reference definition is a link the pages use; it has to resolve too.
+func TestLinkReferenceDefinition(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md": "[isolation][iso] and [env][env]\n\n" +
+			"[iso]: docs/isolation.md\n[env]: docs/gone.md\n",
+		"docs/isolation.md": "# Isolation\n",
+	})
+	wantOne(t, findingsFor(t, root, "README.md"), "README.md:4:", "docs/gone.md", "no such file")
+}
+
+// An angle-bracketed destination may hold spaces, and it is still a claim.
+func TestLinkDestinationWithSpaces(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md":        "[plan](<docs/the plan.md>)\n",
+		"docs/the plan.md": "# The plan\n",
+	})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
 // A page inside docs/ links back up and sideways; both resolve from its own
 // directory.
 func TestLinkRelativeToTheLinkingFile(t *testing.T) {

@@ -143,9 +143,33 @@ func checkCitations(root, doc string, data []byte, lines *lineCache) []finding {
 	return findings
 }
 
-// linkPattern matches the destination of an inline Markdown link, with or
-// without the image marker; an optional title after it is not part of the path.
-var linkPattern = regexp.MustCompile(`\]\(\s*<?([^()\s>]+)>?(?:\s+"[^"]*")?\s*\)`)
+// linkPattern matches an inline Markdown link's destination, with or without
+// the image marker: either an angle-bracketed target (which may hold spaces) or
+// a bare one, followed by an optional title.
+var linkPattern = regexp.MustCompile(`\]\(\s*(?:<([^>]*)>|([^()\s]+))(?:\s+"[^"]*")?\s*\)`)
+
+// refPattern matches a reference definition, `[label]: target`, which is how a
+// destination defined once is linked many times.
+var refPattern = regexp.MustCompile(`^\s*\[[^\]]+\]:\s*<?([^>\s]+)>?`)
+
+// linkTargets returns the destinations a line claims: every inline link plus a
+// reference definition. Raw HTML anchors are not Markdown links and a bare
+// destination holding spaces or parentheses is not either; no page here uses
+// those forms.
+func linkTargets(line string) []string {
+	var targets []string
+	for _, match := range linkPattern.FindAllStringSubmatch(line, -1) {
+		if match[1] != "" {
+			targets = append(targets, match[1])
+			continue
+		}
+		targets = append(targets, match[2])
+	}
+	if match := refPattern.FindStringSubmatch(line); match != nil {
+		targets = append(targets, match[1])
+	}
+	return targets
+}
 
 // checkLinks holds every relative link to the tree it lives in. A `#anchor`
 // that no heading produces is the failure mode of a split: the file moves,
@@ -165,8 +189,7 @@ func checkLinks(root, doc string, data []byte, c *anchorCache) []finding {
 		if fenced {
 			continue
 		}
-		for _, match := range linkPattern.FindAllStringSubmatch(line, -1) {
-			target := match[1]
+		for _, target := range linkTargets(line) {
 			if !repoLink(target) {
 				continue
 			}

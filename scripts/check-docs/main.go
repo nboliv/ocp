@@ -1,7 +1,8 @@
 // check-docs fails when the repository's Markdown points at something that is
-// no longer there: a `path:line` citation whose file or line does not exist,
-// scaffold output that `ocp new` stopped producing, or a command or flag the
-// CLI stopped accepting.
+// no longer there: a `path:line` citation whose file or line does not exist, a
+// relative link to a file or heading that was moved or renamed, scaffold output
+// that `ocp new` stopped producing, or a command or flag the CLI stopped
+// accepting.
 //
 // The Markdown is enumerated with `git ls-files`, so the walk follows
 // .gitignore instead of a hand-kept skip list that would drift from it.
@@ -17,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/spf13/cobra"
 
@@ -83,6 +85,7 @@ func check(root string, docs []string) ([]finding, error) {
 	defer scaffolds.close()
 
 	lines := newLineCache()
+	anchors := newAnchorCache()
 	surface := cliSurface()
 	var findings []finding
 	for _, doc := range docs {
@@ -91,6 +94,7 @@ func check(root string, docs []string) ([]finding, error) {
 			return nil, err
 		}
 		findings = append(findings, checkCitations(root, doc, data, lines)...)
+		findings = append(findings, checkLinks(root, doc, data, anchors)...)
 		findings = append(findings, checkScaffold(doc, data, scaffolds)...)
 		findings = append(findings, checkCommands(doc, data, surface)...)
 	}
@@ -137,6 +141,150 @@ func checkCitations(root, doc string, data []byte, lines *lineCache) []finding {
 		}
 	}
 	return findings
+}
+
+// linkPattern matches the destination of an inline Markdown link, with or
+// without the image marker; an optional title after it is not part of the path.
+var linkPattern = regexp.MustCompile(`\]\(\s*<?([^()\s>]+)>?(?:\s+"[^"]*")?\s*\)`)
+
+// checkLinks holds every relative link to the tree it lives in. A `#anchor`
+// that no heading produces is the failure mode of a split: the file moves,
+// the heading moves, and the link keeps pointing at the old README.
+func checkLinks(root, doc string, data []byte, c *anchorCache) []finding {
+	if !strings.HasSuffix(doc, ".md") {
+		return nil
+	}
+	var findings []finding
+	dir := filepath.Dir(doc)
+	fenced := false
+	for i, line := range strings.Split(string(data), "\n") {
+		if fence(line) {
+			fenced = !fenced
+			continue
+		}
+		if fenced {
+			continue
+		}
+		for _, match := range linkPattern.FindAllStringSubmatch(line, -1) {
+			target := match[1]
+			if !repoLink(target) {
+				continue
+			}
+			path, anchor, hasAnchor := strings.Cut(target, "#")
+			if path == "" {
+				path = doc
+			} else {
+				path = filepath.ToSlash(filepath.Clean(filepath.Join(dir, path)))
+			}
+			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(path))); err != nil {
+				findings = append(findings, finding{doc, i + 1, target + ": no such file"})
+				continue
+			}
+			if !hasAnchor || anchor == "" || !strings.HasSuffix(path, ".md") {
+				continue
+			}
+			ok, err := c.produces(root, path, anchor)
+			if err != nil {
+				findings = append(findings, finding{doc, i + 1, target + ": " + err.Error()})
+				continue
+			}
+			if !ok {
+				findings = append(findings, finding{doc, i + 1, target + ": no such heading"})
+			}
+		}
+	}
+	return findings
+}
+
+// repoLink reports whether the destination names a file in this repository.
+// Absolute URLs, mailto links and site-absolute paths are somebody else's to
+// break.
+func repoLink(target string) bool {
+	if target == "" || strings.HasPrefix(target, "/") || strings.HasPrefix(target, "<") {
+		return false
+	}
+	if i := strings.Index(target, ":"); i >= 0 && !strings.Contains(target[:i], "/") {
+		return false
+	}
+	return true
+}
+
+func fence(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	return strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")
+}
+
+// anchorCache reads each linked Markdown file once and keeps the set of
+// headings it produces.
+type anchorCache struct {
+	anchors map[string]map[string]bool
+}
+
+func newAnchorCache() *anchorCache {
+	return &anchorCache{anchors: map[string]map[string]bool{}}
+}
+
+func (c *anchorCache) produces(root, path, anchor string) (bool, error) {
+	set, ok := c.anchors[path]
+	if !ok {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+		if err != nil {
+			return false, fmt.Errorf("%s: %w", path, err)
+		}
+		set = headings(data)
+		c.anchors[path] = set
+	}
+	return set[anchor], nil
+}
+
+// headings collects the anchors GitHub generates for a file, skipping fenced
+// blocks so an illustrative `# comment` in a code sample is not a heading.
+// Repeated headings are not de-duplicated (`-1`): no document here repeats one,
+// and a miss only means the anchor is reported, never silently accepted.
+func headings(data []byte) map[string]bool {
+	set := map[string]bool{}
+	fenced := false
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if fence(line) {
+			fenced = !fenced
+			continue
+		}
+		if fenced {
+			continue
+		}
+		text, ok := heading(strings.TrimSpace(line))
+		if ok {
+			set[slug(text)] = true
+		}
+	}
+	return set
+}
+
+// heading returns the text of an ATX heading, `#` through `######`.
+func heading(line string) (string, bool) {
+	i := 0
+	for i < len(line) && line[i] == '#' {
+		i++
+	}
+	if i == 0 || i > 6 || i >= len(line) || line[i] != ' ' {
+		return "", false
+	}
+	return strings.TrimSpace(line[i:]), true
+}
+
+// slug follows GitHub: lower case, letters and digits kept (accents included),
+// spaces turned into dashes, everything else dropped.
+func slug(text string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(text) {
+		switch {
+		case unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_':
+			b.WriteRune(r)
+		case unicode.IsSpace(r):
+			b.WriteRune('-')
+		}
+	}
+	return b.String()
 }
 
 // surface is the command tree the binary actually exposes, read from the same

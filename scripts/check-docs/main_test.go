@@ -292,3 +292,66 @@ func TestCitationBareNameAtRoot(t *testing.T) {
 	})
 	wantOne(t, findingsFor(t, root, "README.md"), "Makefile:999", "2 lines")
 }
+
+func TestLinkMissingFile(t *testing.T) {
+	root := tree(t, map[string]string{"README.md": "See [the split](docs/gone.md).\n"})
+	wantOne(t, findingsFor(t, root, "README.md"), "README.md:1:", "docs/gone.md", "no such file")
+}
+
+func TestLinkMissingHeading(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md":         "See [isolation](docs/isolation.md#the-gap).\n",
+		"docs/isolation.md": "# How the isolation works\n\n## The shadow HOME\n",
+	})
+	wantOne(t, findingsFor(t, root, "README.md"), "docs/isolation.md#the-gap", "no such heading")
+}
+
+// The anchor is what a split breaks: the heading moves with the section, but
+// the link keeps naming the old page.
+func TestLinkHeadingResolves(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md": "See [home](docs/isolation.md#the-shadow-home), " +
+			"[strict](#strict-mode-closing-the-gap) and [pt](README.pt-BR.md#o-problema).\n" +
+			"\n## Strict mode: closing the gap\n",
+		"docs/isolation.md": "# Isolation\n\n## The shadow HOME\n\n```\n# not a heading\n```\n",
+		"README.pt-BR.md":   "# ocp\n\n## O problema\n",
+	})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+// Accents and backticks are part of the heading text but not of the anchor.
+func TestLinkHeadingSlug(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md":         "[strict](docs/isolation.md#strict-mode-fechando-a-brecha)\n",
+		"docs/isolation.md": "# Isolamento\n\n## Strict mode: fechando a brecha\n\n## `ocp mv`\n",
+	})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+// External links, site-absolute paths and anything inside a fenced block are
+// not claims about this tree.
+func TestLinkIgnoresWhatItCannotCheck(t *testing.T) {
+	doc := "[site](https://opencode.ai/docs) [mail](mailto:x@y.z) [abs](/issues)\n\n" +
+		"```\n[example](docs/not-there.md)\n```\n"
+	root := tree(t, map[string]string{"README.md": doc})
+	if got := findingsFor(t, root, "README.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}
+
+// A page inside docs/ links back up and sideways; both resolve from its own
+// directory.
+func TestLinkRelativeToTheLinkingFile(t *testing.T) {
+	root := tree(t, map[string]string{
+		"README.md":           "# ocp\n",
+		"docs/isolation.md":   "[back](../README.md) [env](environment.md#variables)\n",
+		"docs/environment.md": "# Environment\n\n## Variables\n",
+	})
+	if got := findingsFor(t, root, "docs/isolation.md"); len(got) != 0 {
+		t.Errorf("findings = %v, want none", got)
+	}
+}

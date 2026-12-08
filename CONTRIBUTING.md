@@ -14,6 +14,10 @@ that alters user-visible behaviour should update both — if you are not
 comfortable writing the Portuguese one, say so in the pull request and it will
 be handled.
 
+The detailed documentation in `docs/` is **English-only**: translating all of it
+would double the work for material that changes often. The pt-BR README links to
+those pages.
+
 ## Getting set up
 
 Requires **Go 1.26.10**. The module declares `go 1.26.10`, so an older local Go

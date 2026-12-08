@@ -189,7 +189,7 @@ tem página própria.
 | `ocp plugins rm <perfil> [nome...]` | Remove plugins do perfil (`-f` pula a confirmação) |
 | `ocp current` | Mostra o último perfil usado |
 | `ocp path <perfil>` | Mostra o caminho absoluto do perfil |
-| `ocp completion [bash\|zsh]` | Gera o script de autocomplete |
+| `ocp completion [bash\|zsh\|fish\|powershell]` | Gera o script de autocomplete |
 | `ocp -h`, `ocp --help`, `ocp help` | Ajuda |
 
 Todo comando de leitura (`list`, `show`, `doctor`, `agents`, `skills`,

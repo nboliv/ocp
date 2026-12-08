@@ -196,7 +196,7 @@ lives on its own page.
 | `ocp plugins rm <profile> [name...]` | Removes plugins from the profile (`-f` skips the confirmation) |
 | `ocp current` | Shows the profile used last |
 | `ocp path <profile>` | Shows the profile's absolute path |
-| `ocp completion [bash\|zsh]` | Generates the autocomplete script |
+| `ocp completion [bash\|zsh\|fish\|powershell]` | Generates the autocomplete script |
 | `ocp -h`, `ocp --help`, `ocp help` | Help |
 
 Every read-only command (`list`, `show`, `doctor`, `agents`, `skills`,
